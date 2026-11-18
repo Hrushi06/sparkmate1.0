@@ -1,0 +1,78 @@
+rules_version = '2';
+
+// SparkMate — Cloud Storage Security Rules
+// Every upload must be an image under 10 MB, written by its owner.
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isImageUnder10MB() {
+      return request.resource != null
+        && request.resource.size < 10 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+    }
+
+    function isMatchedWith(otherUid) {
+      return firestore.exists(
+        /databases/(default)/documents/matches/$(request.auth.uid)/users/$(otherUid));
+    }
+
+    // ── Profile images uploaded during onboarding (legacy) ──────────────
+    match /profile_images/{fileName} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated()
+        && fileName == request.auth.uid + '.jpg'
+        && (request.resource == null || isImageUnder10MB());
+    }
+
+    // ── Per-user photo albums ────────────────────────────────────────────
+    match /user_photos/{userId}/{allPaths=**} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated()
+        && request.auth.uid == userId
+        && (request.resource == null || isImageUnder10MB());
+    }
+
+    // ── Stories: stories/{uid}_{timestamp}.jpg ──────────────────────────
+    match /stories/{fileName} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated()
+        && fileName.matches(request.auth.uid + '_[0-9]+\\.jpg')
+        && (request.resource == null || isImageUnder10MB());
+    }
+
+    // ── Chat images: chats/{uidA_uidB}/... — matched participants only ──
+    match /chats/{chatId}/{allPaths=**} {
+      allow read: if isAuthenticated()
+        && chatId.split('_').size() == 2
+        && request.auth.uid in chatId.split('_');
+      allow create: if isAuthenticated()
+        && chatId.split('_').size() == 2
+        && request.auth.uid in chatId.split('_')
+        && isMatchedWith(
+             chatId.split('_')[0] == request.auth.uid
+               ? chatId.split('_')[1]
+               : chatId.split('_')[0])
+        && isImageUnder10MB();
+      allow update, delete: if false;
+    }
+
+    // ── Verification selfies: private to the owner (and admins) ─────────
+    match /verifications/{fileName} {
+      allow read: if isAuthenticated()
+        && fileName == request.auth.uid + '.jpg';
+      allow write: if isAuthenticated()
+        && fileName == request.auth.uid + '.jpg'
+        && isImageUnder10MB();
+    }
+
+    // ── Everything else: denied ─────────────────────────────────────────
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

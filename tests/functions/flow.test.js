@@ -1,0 +1,78 @@
+// Integration test for the swipe/match Cloud Functions, run inside the
+// Functions + Firestore emulators:  cd tests/rules && npm run test:functions
+const {test, before} = require("node:test");
+const assert = require("node:assert");
+const path = require("node:path");
+const {createRequire} = require("node:module");
+// Use the functions folder's own firebase-admin.
+const fnRequire = createRequire(path.join(__dirname, "..", "..", "functions", "index.js"));
+const {initializeApp} = fnRequire("firebase-admin/app");
+const {getFirestore, FieldValue} = fnRequire("firebase-admin/firestore");
+
+initializeApp({projectId: "demo-sparkmate"});
+const db = getFirestore();
+
+const waitFor = async (check, ms = 15000) => {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (await check()) return true;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  return false;
+};
+const exists = (p) => db.doc(p).get().then((s) => s.exists);
+const like = (from, to, kind = "liked") =>
+  db.doc(`swipes/${from}/${kind}/${to}`).set({timestamp: FieldValue.serverTimestamp()});
+
+before(async () => {
+  for (const uid of ["a", "b", "c", "d", "free", "rich"]) {
+    await db.doc(`users/${uid}`).set({name: uid, age: 25});
+  }
+  await db.doc("users/rich").set({isPremium: true}, {merge: true});
+});
+
+test("mutual like creates match + chat; one-sided like does not", async () => {
+  await like("a", "b");
+  await new Promise((r) => setTimeout(r, 2000));
+  assert.equal(await exists("matches/a/users/b"), false);
+  assert.ok(await exists("likes_received/b/from/a"), "reverse like index");
+
+  await like("b", "a");
+  assert.ok(await waitFor(() => exists("matches/a/users/b")), "match a->b");
+  assert.ok(await exists("matches/b/users/a"), "match b->a");
+  assert.ok(await exists("chats/a_b"), "chat created");
+});
+
+test("blocked users never match", async () => {
+  await db.doc("users/d/blocked_users/c").set({blockedAt: new Date()});
+  await like("c", "d");
+  await like("d", "c");
+  await new Promise((r) => setTimeout(r, 3000));
+  assert.equal(await exists("matches/c/users/d"), false);
+});
+
+test("free users are cut off after 25 swipes; premium is not", async () => {
+  for (let i = 0; i < 27; i++) {
+    await db.doc(`swipes/free/passed/x${i}`).set({timestamp: FieldValue.serverTimestamp()});
+    await db.doc(`swipes/rich/passed/x${i}`).set({timestamp: FieldValue.serverTimestamp()});
+  }
+  const countPassed = (uid) => db.collection(`swipes/${uid}/passed`).get().then((s) => s.size);
+  assert.ok(await waitFor(async () => (await countPassed("free")) === 25, 30000),
+      "free user's extra swipes deleted");
+  assert.equal((await db.doc("swipe_counts/free").get()).data().count, 25);
+  assert.equal(await countPassed("rich"), 27);
+});
+
+test("free users get 1 super like per day", async () => {
+  await like("a", "s1", "superLiked");
+  await like("a", "s2", "superLiked");
+  assert.ok(await waitFor(async () => !(await exists("swipes/a/superLiked/s2")) &&
+      await exists("swipes/a/superLiked/s1")), "second super like removed");
+});
+
+test("accepting a confession reveal creates the match", async () => {
+  await db.doc("reveal_requests/r1").set({fromUid: "c", toUid: "a", status: "pending"});
+  await db.doc("reveal_requests/r1").update({status: "matched"});
+  assert.ok(await waitFor(() => exists("matches/a/users/c")));
+  assert.ok(await exists("chats/a_c"));
+});

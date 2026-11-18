@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sage &amp; Clay</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* Shared presentation shell for the SparkMate mockups (phone frame, page layout). */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { -webkit-font-smoothing: antialiased; }
+body { min-height: 100vh; padding: 40px 16px 64px; }
+svg.ic { width: 22px; height: 22px; flex: none; display: block; }
+img { display: block; }
+
+.page { max-width: 1240px; margin: 0 auto; }
+.intro { display: flex; flex-wrap: wrap; gap: 24px 48px; align-items: flex-end; justify-content: space-between; margin-bottom: 40px; }
+.intro .back { font-size: 13px; text-decoration: none; opacity: .7; display: inline-block; margin-bottom: 14px; color: inherit; }
+.intro h1 { line-height: 1.02; }
+.intro p { max-width: 520px; margin-top: 12px; line-height: 1.55; }
+.swatches { display: flex; gap: 8px; }
+.swatches span { width: 36px; height: 36px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(127,127,127,.25); }
+
+.phones { display: flex; flex-wrap: wrap; gap: 36px; justify-content: center; }
+.phone-wrap { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.phone-wrap .cap { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; opacity: .6; }
+.phone {
+  position: relative; width: 375px; height: 790px; border-radius: 52px; overflow: hidden;
+  box-shadow: 0 0 0 10px #111, 0 0 0 11px #2a2a2a, 0 40px 80px -20px rgba(0,0,0,.45);
+  display: flex; flex-direction: column;
+}
+.island { position: absolute; top: 11px; left: 50%; transform: translateX(-50%); width: 120px; height: 34px; background: #000; border-radius: 20px; z-index: 50; }
+.status { height: 54px; flex: none; display: flex; justify-content: space-between; align-items: center; padding: 6px 30px 0 34px; font-size: 15px; font-weight: 600; position: relative; z-index: 40; }
+.sb-r { display: flex; gap: 3px; align-items: flex-end; }
+.sb-r i { width: 3px; background: currentColor; border-radius: 1px; }
+.sb-r i:nth-child(1) { height: 5px; } .sb-r i:nth-child(2) { height: 8px; } .sb-r i:nth-child(3) { height: 11px; }
+.sb-r b { width: 24px; height: 11px; border: 1.5px solid currentColor; border-radius: 3px; margin-left: 6px; position: relative; opacity: .9; }
+.sb-r b::after { content: ""; position: absolute; inset: 1.5px; right: 5px; background: currentColor; border-radius: 1px; }
+.screen { flex: 1; overflow: hidden; position: relative; display: flex; flex-direction: column; }
+.scroll { flex: 1; overflow: hidden; }
+.home-ind { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); width: 134px; height: 5px; border-radius: 3px; background: currentColor; opacity: .85; z-index: 60; }
+
+.notes { margin-top: 56px; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 20px; }
+.notes div { padding: 20px; border-radius: 18px; line-height: 1.5; font-size: 14px; }
+.notes h3 { font-size: 15px; margin-bottom: 6px; }
+
+@media (max-width: 420px) {
+  body { padding-top: 24px; }
+  .phone { width: 100%; max-width: 375px; }
+  .phone-wrap { width: 100%; }
+}
+</style>
+<style>
+  :root {
+    --bg: #F4F2EC; --card: #FFFFFF; --line: #E3E0D6; --sage-soft: #E3EADF; --sage: #8DA68C;
+    --ink: #1F2A22; --ink2: #66706A; --ink3: #A2A89F;
+    --forest: #2F4A3A; --clay: #C8694A; --clay-soft: #F6E2D8;
+    --serif: "Young Serif", Georgia, serif; --sans: "Figtree", system-ui, sans-serif;
+  }
+  body { background: #E8E6DD; color: var(--ink); font-family: var(--sans); }
+  .intro h1 { font-family: var(--serif); font-weight: 400; font-size: clamp(42px, 6.5vw, 72px); letter-spacing: -.02em; }
+  .intro h1 em { font-style: normal; color: var(--clay); }
+  .intro p { color: var(--ink2); }
+  .phone { background: var(--bg); color: var(--ink); }
+  .notes div { background: var(--card); border: 1px solid var(--line); color: var(--ink2); }
+  .notes h3 { font-family: var(--serif); font-weight: 400; font-size: 19px; color: var(--ink); }
+
+  .top { display: flex; align-items: center; justify-content: space-between; padding: 2px 20px 12px; }
+  .logo { font-family: var(--serif); font-size: 24px; color: var(--forest); display: flex; align-items: center; gap: 6px; }
+  .logo i { width: 10px; height: 10px; border-radius: 50%; background: var(--clay); }
+  .rd { width: 40px; height: 40px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); display: grid; place-items: center; color: var(--forest); }
+  .rd svg { width: 19px; height: 19px; }
+  .tr { display: flex; gap: 8px; }
+
+  .pcard { margin: 0 16px; background: var(--card); border-radius: 28px; overflow: hidden; border: 1px solid var(--line); box-shadow: 0 20px 40px -26px rgba(31,42,34,.45); }
+  .pcard .pic { position: relative; height: 312px; }
+  .pcard .pic img { width: 100%; height: 100%; object-fit: cover; }
+  .pcard .dots { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); display: flex; gap: 5px; }
+  .pcard .dots i { width: 6px; height: 6px; border-radius: 50%; background: rgba(255,255,255,.55); }
+  .pcard .dots i:first-child { width: 18px; border-radius: 3px; background: #fff; }
+  .pcard .mt { position: absolute; top: 12px; left: 12px; background: var(--forest); color: #fff; font-size: 12px; font-weight: 600; padding: 6px 11px; border-radius: 99px; display: flex; align-items: center; gap: 5px; }
+  .pcard .mt svg { width: 13px; height: 13px; }
+  .pcard .body { padding: 14px 16px 16px; }
+  .nm { font-family: var(--serif); font-size: 28px; display: flex; align-items: center; gap: 8px; line-height: 1; }
+  .nm span { font-family: var(--sans); font-size: 20px; color: var(--ink2); }
+  .nm svg { width: 20px; height: 20px; color: var(--sage); }
+  .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; margin-top: 12px; font-size: 13px; color: var(--ink2); }
+  .facts span { display: flex; align-items: center; gap: 6px; }
+  .facts svg { width: 16px; height: 16px; color: var(--forest); }
+  .common { margin-top: 12px; padding: 10px 12px; border-radius: 14px; background: var(--sage-soft); font-size: 12.5px; color: var(--forest); font-weight: 500; }
+  .common b { font-weight: 700; }
+
+  .acts { display: flex; justify-content: center; align-items: center; gap: 14px; padding: 16px 0 0; }
+  .a { border-radius: 50%; display: grid; place-items: center; background: var(--card); border: 1px solid var(--line); }
+  .a.m { width: 58px; height: 58px; color: var(--ink2); }
+  .a.m svg { width: 24px; height: 24px; }
+  .a.l { width: 68px; height: 68px; background: var(--clay); border: none; color: #fff; box-shadow: 0 14px 26px -12px rgba(200,105,74,.75); }
+  .a.l svg { width: 30px; height: 30px; }
+
+  .nav { position: absolute; left: 0; right: 0; bottom: 0; height: 86px; padding: 10px 20px 0; display: flex; justify-content: space-between; align-items: flex-start; background: var(--card); border-top: 1px solid var(--line); }
+  .nav a { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 10.5px; font-weight: 600; color: var(--ink3); position: relative; width: 58px; }
+  .nav a.on { color: var(--forest); }
+  .nav a.on::before { content: ""; position: absolute; top: -10px; width: 26px; height: 3px; border-radius: 0 0 3px 3px; background: var(--clay); }
+  .nav .d { position: absolute; top: -1px; right: 14px; width: 7px; height: 7px; border-radius: 50%; background: var(--clay); }
+
+  /* chats */
+  .hd { padding: 2px 20px 0; display: flex; justify-content: space-between; align-items: center; }
+  .hd h2 { font-family: var(--serif); font-weight: 400; font-size: 32px; color: var(--forest); }
+  .newm { display: flex; gap: 10px; padding: 14px 20px 0; }
+  .nw { width: 64px; text-align: center; font-size: 12px; font-weight: 600; }
+  .nw img { width: 64px; height: 64px; border-radius: 22px; object-fit: cover; margin-bottom: 5px; }
+  .nw.lk div { width: 64px; height: 64px; border-radius: 22px; background: var(--clay-soft); display: grid; place-items: center; font-family: var(--serif); font-size: 22px; color: var(--clay); margin-bottom: 5px; border: 1.5px dashed var(--clay); }
+  .plan { margin: 16px 16px 0; background: var(--forest); color: #fff; border-radius: 22px; padding: 14px 16px; }
+  .plan .k { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; font-weight: 700; color: #B9CDB7; display: flex; align-items: center; gap: 6px; }
+  .plan .k svg { width: 14px; height: 14px; }
+  .plan p { font-family: var(--serif); font-size: 19px; margin-top: 6px; line-height: 1.2; }
+  .plan .bts { display: flex; gap: 8px; margin-top: 12px; }
+  .plan .bts span { font-size: 12.5px; font-weight: 700; padding: 8px 14px; border-radius: 99px; }
+  .plan .bts span:first-child { background: var(--clay); }
+  .plan .bts span:last-child { background: rgba(255,255,255,.12); }
+  .lbl { padding: 16px 20px 6px; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; font-weight: 700; color: var(--ink2); }
+  .list { margin: 0 16px; background: var(--card); border: 1px solid var(--line); border-radius: 22px; }
+  .cv { display: flex; gap: 12px; padding: 11px 14px; align-items: center; }
+  .cv + .cv { border-top: 1px solid var(--line); }
+  .cv img { width: 48px; height: 48px; border-radius: 16px; object-fit: cover; }
+  .cb { flex: 1; min-width: 0; }
+  .ct { display: flex; justify-content: space-between; }
+  .ct b { font-size: 15px; font-weight: 700; }
+  .ct span { font-size: 11.5px; color: var(--ink3); }
+  .cv p { font-size: 13px; color: var(--ink2); margin-top: 2px; display: flex; justify-content: space-between; gap: 8px; }
+  .cv p span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cv.u p span:first-child { color: var(--ink); font-weight: 600; }
+  .bd { min-width: 20px; height: 20px; border-radius: 10px; background: var(--clay); color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; padding: 0 6px; flex: none; }
+  .typ { color: var(--sage); font-weight: 600; }
+
+  /* profile */
+  .gal { display: grid; grid-template-columns: 1.3fr 1fr; grid-template-rows: 1fr 1fr; gap: 8px; height: 240px; margin: 0 16px; }
+  .gal div { border-radius: 20px; overflow: hidden; position: relative; }
+  .gal div:first-child { grid-row: span 2; }
+  .gal img { width: 100%; height: 100%; object-fit: cover; }
+  .gal .add { background: var(--sage-soft); border: 1.5px dashed var(--sage); display: grid; place-items: center; color: var(--forest); font-size: 13px; font-weight: 600; text-align: center; }
+  .gal .add svg { width: 22px; height: 22px; margin: 0 auto 4px; }
+  .who { padding: 14px 20px 0; display: flex; justify-content: space-between; align-items: center; }
+  .who b { font-family: var(--serif); font-weight: 400; font-size: 26px; display: flex; gap: 6px; align-items: center; }
+  .who b svg { width: 18px; height: 18px; color: var(--sage); }
+  .who small { font-size: 13px; color: var(--ink2); }
+  .who .ed { padding: 9px 14px; border-radius: 14px; background: var(--forest); color: #fff; font-size: 13px; font-weight: 600; display: flex; gap: 6px; align-items: center; }
+  .who .ed svg { width: 14px; height: 14px; }
+  .str { margin: 14px 16px 0; background: var(--card); border: 1px solid var(--line); border-radius: 20px; padding: 12px 14px; display: flex; align-items: center; gap: 12px; }
+  .str .rg { width: 46px; height: 46px; border-radius: 50%; background: conic-gradient(var(--clay) 0 82%, var(--clay-soft) 82%); display: grid; place-items: center; flex: none; }
+  .str .rg b { width: 36px; height: 36px; border-radius: 50%; background: #fff; display: grid; place-items: center; font-size: 11.5px; font-weight: 700; }
+  .str div:nth-child(2) { flex: 1; }
+  .str strong { font-size: 14px; display: block; }
+  .str small { font-size: 12px; color: var(--ink2); }
+  .str > svg { width: 18px; height: 18px; color: var(--ink3); }
+  .prem { margin: 10px 16px 0; border-radius: 22px; padding: 16px; background: var(--clay-soft); border: 1px solid #EECBBB; }
+  .prem .r { display: flex; align-items: center; gap: 10px; }
+  .prem .r .pi { width: 38px; height: 38px; border-radius: 12px; background: var(--clay); color: #fff; display: grid; place-items: center; }
+  .prem .r .pi svg { width: 20px; height: 20px; }
+  .prem b { font-family: var(--serif); font-weight: 400; font-size: 19px; display: block; }
+  .prem small { font-size: 12px; color: var(--ink2); }
+  .prem .go { margin-top: 12px; height: 42px; border-radius: 14px; background: var(--ink); color: #fff; display: grid; place-items: center; font-size: 13.5px; font-weight: 700; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="intro">
+    <div>
+      <a class="back" href="index.html">← All directions</a>
+      <h1>Direction 08<br><em>Sage</em> &amp; Clay</h1>
+      <p>Calm, grounded and grown-up. Soft sage and deep forest green with a warm terracotta for actions, on an off-white background. A friendly serif for headings, and photos sit on clean cards with the details underneath.</p>
+    </div>
+    <div class="swatches"><span style="background:#F4F2EC"></span><span style="background:#E3EADF"></span><span style="background:#2F4A3A"></span><span style="background:#C8694A"></span><span style="background:#8DA68C"></span></div>
+  </div>
+
+  <div class="phones">
+    <div class="phone-wrap"><div class="phone">
+      <div class="screen">
+        <div class="top"><div class="logo"><i></i>sparkmate</div><div class="tr"><div class="rd"><svg class="ic"><use href="#i-bell"/></svg></div><div class="rd"><svg class="ic"><use href="#i-sliders"/></svg></div></div></div>
+        <div class="pcard">
+          <div class="pic"><img src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=800&h=800&fit=crop" alt=""><div class="mt"><svg class="ic"><use href="#i-sparkle"/></svg>92% match</div><div class="dots"><i></i><i></i><i></i><i></i></div></div>
+          <div class="body">
+            <div class="nm">Aanya <span>26</span> <svg><use href="#i-check"/></svg></div>
+            <div class="facts"><span><svg class="ic"><use href="#i-bag"/></svg>Architect</span><span><svg class="ic"><use href="#i-pin"/></svg>3 km away</span><span><svg class="ic"><use href="#i-heart-o"/></svg>Long-term</span><span><svg class="ic"><use href="#i-sparkle"/></svg>Virgo</span></div>
+            <div class="common">You both love <b>hiking</b>, <b>jazz</b> and <b>filter coffee</b></div>
+          </div>
+        </div>
+        <div class="acts">
+          <div class="a m"><svg class="ic"><use href="#i-x"/></svg></div>
+          <div class="a l"><svg class="ic"><use href="#i-heart"/></svg></div>
+          <div class="a m" style="color:var(--forest)"><svg class="ic"><use href="#i-star"/></svg></div>
+        </div>
+        <nav class="nav">
+          <a class="on"><svg class="ic"><use href="#i-heart-o"/></svg>Discover</a>
+          <a><svg class="ic"><use href="#i-sparkle"/></svg>Daily</a>
+          <a><svg class="ic"><use href="#i-flame"/></svg>Confess</a>
+          <a><svg class="ic"><use href="#i-chat"/></svg>Chats<i class="d"></i></a>
+          <a><svg class="ic"><use href="#i-user"/></svg>Me</a>
+        </nav>
+      </div>
+      <div class="home-ind"></div>
+    </div><div class="cap">Discover</div></div>
+
+    <div class="phone-wrap"><div class="phone">
+      <div class="screen">
+        <div class="hd"><h2>Chats</h2><div class="rd"><svg class="ic"><use href="#i-search"/></svg></div></div>
+        <div class="newm">
+          <div class="nw lk"><div>12</div>Likes</div>
+          <div class="nw"><img src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=160&h=160&fit=crop" alt="">Aanya</div>
+          <div class="nw"><img src="https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=160&h=160&fit=crop" alt="">Sana</div>
+          <div class="nw"><img src="https://images.unsplash.com/photo-1529626455594-4ff0802cfb7e?w=160&h=160&fit=crop" alt="">Isha</div>
+        </div>
+        <div class="plan">
+          <div class="k"><svg class="ic"><use href="#i-sparkle"/></svg>Date idea for you &amp; Aanya</div>
+          <p>Sunday jazz brunch at a café 2 km from both of you</p>
+          <div class="bts"><span>Suggest it</span><span>Another idea</span></div>
+        </div>
+        <div class="lbl">Messages</div>
+        <div class="list">
+          <div class="cv u"><img src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=120&h=120&fit=crop" alt=""><div class="cb"><div class="ct"><b>Aanya</b><span>2m</span></div><p><span>Wait, you hike too? Which trail?</span><span class="bd">1</span></p></div></div>
+          <div class="cv"><img src="https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=120&h=120&fit=crop" alt=""><div class="cb"><div class="ct"><b>Sana</b><span>20m</span></div><p><span class="typ">typing…</span></p></div></div>
+          <div class="cv"><img src="https://images.unsplash.com/photo-1517841905240-472988babdf9?w=120&h=120&fit=crop" alt=""><div class="cb"><div class="ct"><b>Meera</b><span>Mon</span></div><p><span>You: Have a great trip!</span></p></div></div>
+        </div>
+        <nav class="nav">
+          <a><svg class="ic"><use href="#i-heart-o"/></svg>Discover</a>
+          <a><svg class="ic"><use href="#i-sparkle"/></svg>Daily</a>
+          <a><svg class="ic"><use href="#i-flame"/></svg>Confess</a>
+          <a class="on"><svg class="ic"><use href="#i-chat"/></svg>Chats</a>
+          <a><svg class="ic"><use href="#i-user"/></svg>Me</a>
+        </nav>
+      </div>
+      <div class="home-ind"></div>
+    </div><div class="cap">Matches &amp; Chats</div></div>
+
+    <div class="phone-wrap"><div class="phone">
+      <div class="screen">
+        <div class="top"><div class="logo">My profile</div><div class="tr"><div class="rd"><svg class="ic"><use href="#i-gear"/></svg></div></div></div>
+        <div class="gal">
+          <div><img src="https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=500&h=600&fit=crop" alt=""></div>
+          <div><img src="https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=300&h=300&fit=crop" alt=""></div>
+          <div class="add"><div><svg class="ic"><use href="#i-camera"/></svg>Add photo</div></div>
+        </div>
+        <div class="who"><div><b>Arjun, 28 <svg><use href="#i-check"/></svg></b><small>Product Designer · Pune</small></div><div class="ed"><svg class="ic"><use href="#i-edit"/></svg>Edit</div></div>
+        <div class="str"><div class="rg"><b>82%</b></div><div><strong>Profile strength</strong><small>Add a prompt to stand out</small></div><svg class="ic"><use href="#i-chev"/></svg></div>
+        <div class="prem">
+          <div class="r"><div class="pi"><svg class="ic"><use href="#i-crown"/></svg></div><div><b>Sparkmate Plus</b><small>See likes · Date ideas · Unlimited swipes</small></div></div>
+          <div class="go">Start 3-day free trial</div>
+        </div>
+        <nav class="nav">
+          <a><svg class="ic"><use href="#i-heart-o"/></svg>Discover</a>
+          <a><svg class="ic"><use href="#i-sparkle"/></svg>Daily</a>
+          <a><svg class="ic"><use href="#i-flame"/></svg>Confess</a>
+          <a><svg class="ic"><use href="#i-chat"/></svg>Chats</a>
+          <a class="on"><svg class="ic"><use href="#i-user"/></svg>Me</a>
+        </nav>
+      </div>
+      <div class="home-ind"></div>
+    </div><div class="cap">Profile</div></div>
+  </div>
+
+  <div class="notes">
+    <div><h3>Why it feels premium</h3>Earthy, natural colors feel calm and trustworthy. Showing the details below the photo, instead of on top of it, keeps every screen clean and readable.</div>
+    <div><h3>UX improvements</h3>A "You both love…" line on every card, AI date ideas in Chats (your app already has an ai_service), and empty photo slots that invite you to add more.</div>
+    <div><h3>Best for</h3>A mature, intentional dating brand. It looks completely different from typical swipe apps.</div>
+  </div>
+</div>
+<script>
+// Shared inline SVG icon sprite for the SparkMate mockups.
+document.body.insertAdjacentHTML('afterbegin', `
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-9.5-9.2C1 8.3 3.3 4.5 7 4.5c2.1 0 3.6 1.1 5 2.9 1.4-1.8 2.9-2.9 5-2.9 3.7 0 6 3.8 4.5 7.3C19.5 16.4 12 21 12 21z" fill="currentColor"/></symbol>
+  <symbol id="i-heart-o" viewBox="0 0 24 24"><path d="M12 20s-7-4.3-8.8-8.6C1.8 8.2 4 5 7.2 5c1.9 0 3.4 1 4.8 2.8C13.4 6 14.9 5 16.8 5 20 5 22.2 8.2 20.8 11.4 19 15.7 12 20 12 20z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" fill="currentColor"/></symbol>
+  <symbol id="i-rewind" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7z" fill="currentColor"/></symbol>
+  <symbol id="i-flame" viewBox="0 0 24 24"><path d="M12 22c4 0 7-2.8 7-6.8 0-4.4-3.6-6.6-4.3-10.7-2.4 1.6-3.7 4-3.7 6.3-1-.6-1.8-1.8-2-3.3C7 9.2 5 11.8 5 15.2 5 19.2 8 22 12 22z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4h0A1.5 1.5 0 0 1 4 14.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 21c1-4 4.2-6 8-6s7 2 8 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="16" cy="7" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="10" cy="17" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M16 16l4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M12 2l2.4 1.8 3-.2.9 2.9 2.5 1.7-1 2.8 1 2.8-2.5 1.7-.9 2.9-3-.2L12 22l-2.4-1.8-3 .2-.9-2.9-2.5-1.7 1-2.8-1-2.8 2.5-1.7.9-2.9 3 .2z" fill="currentColor"/><path d="M8.5 12.2l2.3 2.3 4.7-4.8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="10" r="2.3" fill="currentColor"/></symbol>
+  <symbol id="i-bag" viewBox="0 0 24 24"><rect x="3.5" y="7" width="17" height="12.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+  <symbol id="i-crown" viewBox="0 0 24 24"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z" fill="currentColor"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8.5A1.5 1.5 0 0 1 5.5 7H8l1.5-2.5h5L16 7h2.5A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.2-7.5 9.5-4.3-1.3-7.5-4.9-7.5-9.5V6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+</svg>`);
+
+// Status bar + dynamic island, injected into every .phone
+document.querySelectorAll('.phone').forEach(p => {
+  p.insertAdjacentHTML('afterbegin',
+    '<div class="island"></div><div class="status"><span>9:41</span><span class="sb-r"><i></i><i></i><i></i><b></b></span></div>');
+});
+</script>
+</body>
+</html>

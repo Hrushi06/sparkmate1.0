@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sunset Sorbet</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* Shared presentation shell for the SparkMate mockups (phone frame, page layout). */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { -webkit-font-smoothing: antialiased; }
+body { min-height: 100vh; padding: 40px 16px 64px; }
+svg.ic { width: 22px; height: 22px; flex: none; display: block; }
+img { display: block; }
+
+.page { max-width: 1240px; margin: 0 auto; }
+.intro { display: flex; flex-wrap: wrap; gap: 24px 48px; align-items: flex-end; justify-content: space-between; margin-bottom: 40px; }
+.intro .back { font-size: 13px; text-decoration: none; opacity: .7; display: inline-block; margin-bottom: 14px; color: inherit; }
+.intro h1 { line-height: 1.02; }
+.intro p { max-width: 520px; margin-top: 12px; line-height: 1.55; }
+.swatches { display: flex; gap: 8px; }
+.swatches span { width: 36px; height: 36px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(127,127,127,.25); }
+
+.phones { display: flex; flex-wrap: wrap; gap: 36px; justify-content: center; }
+.phone-wrap { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.phone-wrap .cap { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; opacity: .6; }
+.phone {
+  position: relative; width: 375px; height: 790px; border-radius: 52px; overflow: hidden;
+  box-shadow: 0 0 0 10px #111, 0 0 0 11px #2a2a2a, 0 40px 80px -20px rgba(0,0,0,.45);
+  display: flex; flex-direction: column;
+}
+.island { position: absolute; top: 11px; left: 50%; transform: translateX(-50%); width: 120px; height: 34px; background: #000; border-radius: 20px; z-index: 50; }
+.status { height: 54px; flex: none; display: flex; justify-content: space-between; align-items: center; padding: 6px 30px 0 34px; font-size: 15px; font-weight: 600; position: relative; z-index: 40; }
+.sb-r { display: flex; gap: 3px; align-items: flex-end; }
+.sb-r i { width: 3px; background: currentColor; border-radius: 1px; }
+.sb-r i:nth-child(1) { height: 5px; } .sb-r i:nth-child(2) { height: 8px; } .sb-r i:nth-child(3) { height: 11px; }
+.sb-r b { width: 24px; height: 11px; border: 1.5px solid currentColor; border-radius: 3px; margin-left: 6px; position: relative; opacity: .9; }
+.sb-r b::after { content: ""; position: absolute; inset: 1.5px; right: 5px; background: currentColor; border-radius: 1px; }
+.screen { flex: 1; overflow: hidden; position: relative; display: flex; flex-direction: column; }
+.scroll { flex: 1; overflow: hidden; }
+.home-ind { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); width: 134px; height: 5px; border-radius: 3px; background: currentColor; opacity: .85; z-index: 60; }
+
+.notes { margin-top: 56px; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 20px; }
+.notes div { padding: 20px; border-radius: 18px; line-height: 1.5; font-size: 14px; }
+.notes h3 { font-size: 15px; margin-bottom: 6px; }
+
+@media (max-width: 420px) {
+  body { padding-top: 24px; }
+  .phone { width: 100%; max-width: 375px; }
+  .phone-wrap { width: 100%; }
+}
+</style>
+<style>
+  :root {
+    --bg: #FFF8F3; --glass: rgba(255,255,255,.66); --line: rgba(160,70,40,.08);
+    --ink: #2A1A14; --ink2: #7D6258; --ink3: #B89F95;
+    --coral: #FF6B57; --apricot: #FFA94D; --pink: #FF5C8A; --mint: #2BB673;
+    --grad: linear-gradient(135deg, #FFA94D 0%, #FF6B57 50%, #FF5C8A 100%);
+    --sans: "Outfit", system-ui, sans-serif;
+  }
+  body { background: #FCEDE3; color: var(--ink); font-family: var(--sans); }
+  .intro h1 { font-size: clamp(42px, 6.5vw, 72px); font-weight: 800; letter-spacing: -.035em; }
+  .intro h1 em { font-style: normal; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .intro p { color: var(--ink2); }
+  .phone { color: var(--ink); background: radial-gradient(280px 240px at 0% 0%, rgba(255,169,77,.42), transparent 70%), radial-gradient(260px 240px at 100% 30%, rgba(255,92,138,.30), transparent 70%), radial-gradient(300px 260px at 40% 100%, rgba(255,214,165,.55), transparent 70%), var(--bg); }
+  .notes div { background: #fff; color: var(--ink2); box-shadow: 0 12px 30px -18px rgba(160,70,40,.35); }
+  .notes h3 { color: var(--ink); }
+  .glass { background: var(--glass); backdrop-filter: blur(20px) saturate(1.4); -webkit-backdrop-filter: blur(20px) saturate(1.4); border: 1px solid rgba(255,255,255,.9); box-shadow: 0 10px 26px -14px rgba(160,70,40,.3); }
+
+  .top { display: flex; align-items: center; justify-content: space-between; padding: 4px 20px 10px; }
+  .logo { font-size: 24px; font-weight: 800; letter-spacing: -.04em; }
+  .logo span { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .ib { width: 42px; height: 42px; border-radius: 15px; display: grid; place-items: center; position: relative; }
+  .ib svg { width: 20px; height: 20px; }
+  .tr { display: flex; gap: 8px; }
+
+  .picks { display: flex; gap: 12px; padding: 0 20px 12px; }
+  .pk { display: flex; flex-direction: column; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600; color: var(--ink2); }
+  .pk .r { width: 56px; height: 56px; border-radius: 50%; padding: 2.5px; background: var(--grad); }
+  .pk .r img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; border: 2.5px solid var(--bg); }
+  .pk.me .r { background: #fff; display: grid; place-items: center; color: var(--coral); box-shadow: 0 6px 14px -8px rgba(160,70,40,.4); }
+  .pk.me .r svg { width: 24px; height: 24px; }
+
+  .card { position: relative; margin: 0 16px; height: 384px; border-radius: 34px; overflow: hidden; box-shadow: 0 26px 50px -22px rgba(200,70,50,.55); }
+  .card img { width: 100%; height: 100%; object-fit: cover; }
+  .card .chip-top { position: absolute; top: 14px; right: 14px; padding: 7px 12px; border-radius: 99px; font-size: 12px; font-weight: 700; display: flex; gap: 5px; align-items: center; }
+  .card .chip-top i { width: 7px; height: 7px; border-radius: 50%; background: var(--mint); }
+  .sheet { position: absolute; left: 10px; right: 10px; bottom: 10px; border-radius: 26px; padding: 14px 16px; }
+  .sheet .r1 { display: flex; justify-content: space-between; align-items: center; }
+  .nm { font-size: 26px; font-weight: 800; letter-spacing: -.03em; display: flex; align-items: center; gap: 6px; }
+  .nm span { font-weight: 500; color: var(--ink2); }
+  .nm svg { width: 20px; height: 20px; color: var(--coral); }
+  .pct { width: 48px; height: 48px; border-radius: 50%; background: conic-gradient(var(--coral) 0 88%, rgba(255,107,87,.15) 88%); display: grid; place-items: center; }
+  .pct b { width: 38px; height: 38px; border-radius: 50%; background: #fff; display: grid; place-items: center; font-size: 12px; font-weight: 800; color: var(--coral); }
+  .meta { font-size: 12.5px; color: var(--ink2); margin-top: 2px; }
+  .chips { display: flex; gap: 6px; margin-top: 10px; }
+  .chips span { font-size: 12px; font-weight: 600; padding: 6px 10px; border-radius: 12px; background: rgba(255,255,255,.85); }
+
+  .acts { display: flex; justify-content: center; gap: 22px; padding: 16px 0 0; }
+  .a { width: 58px; height: 58px; border-radius: 22px; display: grid; place-items: center; background: #fff; box-shadow: 0 10px 22px -12px rgba(160,70,40,.45); }
+  .a svg { width: 26px; height: 26px; }
+
+  .nav { position: absolute; left: 18px; right: 18px; bottom: 24px; height: 68px; border-radius: 28px; display: flex; justify-content: space-around; align-items: center; }
+  .nav a { width: 44px; height: 44px; display: grid; place-items: center; color: var(--ink3); position: relative; }
+  .nav a.on { color: var(--coral); }
+  .nav a.on::after { content: ""; position: absolute; bottom: 2px; width: 5px; height: 5px; border-radius: 50%; background: var(--coral); }
+  .nav a.c { width: 58px; height: 58px; border-radius: 22px; background: var(--grad); color: #fff; margin-top: -26px; box-shadow: 0 14px 26px -8px rgba(255,92,87,.65); }
+  .nav a.c svg { width: 28px; height: 28px; }
+  .nav .d { position: absolute; top: 8px; right: 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--pink); border: 2px solid #fff; }
+
+  /* chats */
+  .h { display: flex; justify-content: space-between; align-items: center; padding: 2px 20px 0; }
+  .h b { font-size: 32px; font-weight: 800; letter-spacing: -.04em; }
+  .seg { margin: 14px 20px 0; padding: 4px; border-radius: 18px; display: flex; }
+  .seg span { flex: 1; text-align: center; padding: 9px 0; border-radius: 14px; font-size: 13px; font-weight: 600; color: var(--ink2); }
+  .seg span.on { background: var(--ink); color: #fff; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; padding: 14px 20px 0; }
+  .g { position: relative; height: 128px; border-radius: 22px; overflow: hidden; }
+  .g img { width: 100%; height: 100%; object-fit: cover; }
+  .g::after { content: ""; position: absolute; inset: 0; background: linear-gradient(transparent 50%, rgba(42,26,20,.65)); }
+  .g span { position: absolute; left: 10px; bottom: 8px; z-index: 1; color: #fff; font-size: 13px; font-weight: 700; }
+  .g.lk { background: var(--grad); display: grid; place-items: center; text-align: center; color: #fff; }
+  .g.lk::after { display: none; }
+  .g.lk b { font-size: 30px; font-weight: 800; display: block; line-height: 1; }
+  .g.lk small { font-size: 11.5px; font-weight: 600; }
+  .lbl { padding: 16px 20px 8px; font-size: 13px; font-weight: 700; color: var(--ink2); }
+  .list { margin: 0 14px; border-radius: 26px; padding: 4px 0; }
+  .cv { display: flex; gap: 12px; padding: 10px 14px; align-items: center; }
+  .cv img { width: 50px; height: 50px; border-radius: 18px; object-fit: cover; }
+  .cb { flex: 1; min-width: 0; }
+  .ct { display: flex; justify-content: space-between; }
+  .ct b { font-size: 15px; font-weight: 700; }
+  .ct span { font-size: 11.5px; color: var(--ink3); }
+  .cv p { font-size: 13px; color: var(--ink2); margin-top: 2px; display: flex; justify-content: space-between; gap: 8px; }
+  .cv p span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cv.u p span:first-child { color: var(--ink); font-weight: 600; }
+  .bd { min-width: 20px; height: 20px; border-radius: 10px; background: var(--coral); color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; padding: 0 6px; flex: none; }
+  .typ { color: var(--coral); font-weight: 600; }
+
+  /* profile */
+  .ph { display: flex; align-items: center; gap: 14px; padding: 4px 20px 0; }
+  .ph .av { width: 82px; height: 82px; border-radius: 28px; padding: 3px; background: var(--grad); }
+  .ph .av img { width: 100%; height: 100%; border-radius: 25px; object-fit: cover; border: 3px solid var(--bg); }
+  .ph b { font-size: 24px; font-weight: 800; letter-spacing: -.03em; display: flex; gap: 6px; align-items: center; }
+  .ph b svg { width: 18px; height: 18px; color: var(--coral); }
+  .ph small { font-size: 13px; color: var(--ink2); }
+  .ph .bt { margin-top: 6px; display: inline-flex; gap: 6px; padding: 7px 12px; border-radius: 12px; font-size: 12.5px; font-weight: 700; align-items: center; }
+  .ph .bt svg { width: 14px; height: 14px; }
+  .strip { display: flex; gap: 8px; padding: 16px 20px 0; }
+  .strip div { flex: 1; height: 92px; border-radius: 18px; overflow: hidden; }
+  .strip img { width: 100%; height: 100%; object-fit: cover; }
+  .strip .add { border: 2px dashed rgba(255,107,87,.45); display: grid; place-items: center; color: var(--coral); font-size: 26px; font-weight: 300; background: rgba(255,255,255,.5); }
+  .meter { margin: 12px 16px 0; border-radius: 22px; padding: 14px 16px; }
+  .meter .r { display: flex; justify-content: space-between; font-size: 14px; font-weight: 700; }
+  .meter .r span { color: var(--coral); }
+  .meter .bar { height: 8px; border-radius: 4px; background: rgba(255,107,87,.15); margin-top: 10px; overflow: hidden; }
+  .meter .bar i { display: block; height: 100%; width: 82%; border-radius: 4px; background: var(--grad); }
+  .meter small { display: block; font-size: 12px; color: var(--ink2); margin-top: 8px; }
+  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 16px 0; }
+  .tile { border-radius: 20px; padding: 12px; text-align: center; }
+  .tile b { font-size: 22px; font-weight: 800; display: block; letter-spacing: -.03em; }
+  .tile small { font-size: 11.5px; color: var(--ink2); }
+  .gold { margin: 10px 16px 0; border-radius: 24px; padding: 14px 16px; background: var(--grad); color: #fff; display: flex; align-items: center; gap: 12px; box-shadow: 0 16px 30px -16px rgba(255,92,87,.7); }
+  .gold svg { width: 26px; height: 26px; }
+  .gold div { flex: 1; }
+  .gold b { font-size: 16px; display: block; white-space: nowrap; }
+  .gold small { font-size: 12px; opacity: .9; }
+  .gold .go { flex: none; background: #fff; color: var(--coral); font-size: 12.5px; font-weight: 800; padding: 9px 13px; border-radius: 13px; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="intro">
+    <div>
+      <a class="back" href="index.html">← All directions</a>
+      <h1>Direction 07<br><em>Sunset Sorbet</em></h1>
+      <p>Soft Aurora's airy frosted glass, warmed up with golden-hour colors: apricot, coral and pink. Rounded, playful shapes and a big heart button in the middle of the nav bar. Happy, optimistic and very easy to use.</p>
+    </div>
+    <div class="swatches"><span style="background:#FFF8F3"></span><span style="background:#FFA94D"></span><span style="background:#FF6B57"></span><span style="background:#FF5C8A"></span><span style="background:#2A1A14"></span></div>
+  </div>
+
+  <div class="phones">
+    <div class="phone-wrap"><div class="phone">
+      <div class="screen">
+        <div class="top"><div class="logo">spark<span>mate</span></div><div class="tr"><div class="ib glass"><svg class="ic"><use href="#i-bolt"/></svg></div><div class="ib glass"><svg class="ic"><use href="#i-sliders"/></svg></div></div></div>
+        <div class="picks">
+          <div class="pk me"><div class="r"><svg class="ic"><use href="#i-sparkle"/></svg></div>Daily</div>
+          <div class="pk"><div class="r"><img src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=120&h=120&fit=crop" alt=""></div>Aanya</div>
+          <div class="pk"><div class="r"><img src="https://images.unsplash.com/photo-1438761681033-6461ffad8d80?w=120&h=120&fit=crop" alt=""></div>Riya</div>
+          <div class="pk"><div class="r"><img src="https://images.unsplash.com/photo-1529626455594-4ff0802cfb7e?w=120&h=120&fit=crop" alt=""></div>Isha</div>
+          <div class="pk"><div class="r"><img src="https://images.unsplash.com/photo-1524504388940-b1c1722653e1?w=120&h=120&fit=crop" alt=""></div>Kavya</div>
+        </div>
+        <div class="card">
+          <img src="https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=800&h=1100&fit=crop" alt="">
+          <div class="chip-top glass"><i></i>Online</div>
+          <div class="sheet glass">
+            <div class="r1"><div><div class="nm">Sana <span>27</span> <svg><use href="#i-check"/></svg></div><div class="meta">Doctor · 3 km · Bengaluru</div></div><div class="pct"><b>88%</b></div></div>
+            <div class="chips"><span>📚 Books</span><span>☕ Coffee</span><span>🏖️ Beaches</span></div>
+          </div>
+        </div>
+        <div class="acts">
+          <div class="a" style="color:var(--ink2)"><svg class="ic"><use href="#i-x"/></svg></div>
+          <div class="a" style="color:var(--apricot)"><svg class="ic"><use href="#i-star"/></svg></div>
+          <div class="a" style="color:var(--pink)"><svg class="ic"><use href="#i-heart"/></svg></div>
+        </div>
+        <nav class="nav glass">
+          <a class="on"><svg class="ic"><use href="#i-heart-o"/></svg></a>
+          <a><svg class="ic"><use href="#i-flame"/></svg></a>
+          <a class="c"><svg class="ic"><use href="#i-heart"/></svg></a>
+          <a><svg class="ic"><use href="#i-chat"/></svg><i class="d"></i></a>
+          <a><svg class="ic"><use href="#i-user"/></svg></a>
+        </nav>
+      </div>
+      <div class="home-ind"></div>
+    </div><div class="cap">Discover</div></div>
+
+    <div class="phone-wrap"><div class="phone">
+      <div class="screen">
+        <div class="h"><b>Matches</b><div class="ib glass"><svg class="ic"><use href="#i-search"/></svg></div></div>
+        <div class="seg glass"><span class="on">Messages</span><span>New · 4</span><span>Liked you</span></div>
+        <div class="grid">
+          <div class="g lk"><div><b>12</b><small>like you</small></div></div>
+          <div class="g"><img src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=240&h=300&fit=crop" alt=""><span>Aanya</span></div>
+          <div class="g"><img src="https://images.unsplash.com/photo-1529626455594-4ff0802cfb7e?w=240&h=300&fit=crop" alt=""><span>Isha</span></div>
+        </div>
+        <div class="lbl">Recent chats</div>
+        <div class="list glass">
+          <div class="cv u"><img src="https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=120&h=120&fit=crop" alt=""><div class="cb"><div class="ct"><b>Sana</b><span>now</span></div><p><span>Beach this weekend? 🏖️</span><span class="bd">2</span></p></div></div>
+          <div class="cv"><img src="https://images.unsplash.com/photo-1438761681033-6461ffad8d80?w=120&h=120&fit=crop" alt=""><div class="cb"><div class="ct"><b>Riya</b><span>8m</span></div><p><span class="typ">typing…</span></p></div></div>
+          <div class="cv"><img src="https://images.unsplash.com/photo-1517841905240-472988babdf9?w=120&h=120&fit=crop" alt=""><div class="cb"><div class="ct"><b>Meera</b><span>3h</span></div><p><span>You: Haha same!</span></p></div></div>
+        </div>
+        <nav class="nav glass">
+          <a><svg class="ic"><use href="#i-heart-o"/></svg></a>
+          <a><svg class="ic"><use href="#i-flame"/></svg></a>
+          <a class="c"><svg class="ic"><use href="#i-heart"/></svg></a>
+          <a class="on"><svg class="ic"><use href="#i-chat"/></svg></a>
+          <a><svg class="ic"><use href="#i-user"/></svg></a>
+        </nav>
+      </div>
+      <div class="home-ind"></div>
+    </div><div class="cap">Matches &amp; Chats</div></div>
+
+    <div class="phone-wrap"><div class="phone">
+      <div class="screen">
+        <div class="top"><div class="logo">Profile</div><div class="tr"><div class="ib glass"><svg class="ic"><use href="#i-gear"/></svg></div></div></div>
+        <div class="ph">
+          <div class="av"><img src="https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=200&h=200&fit=crop" alt=""></div>
+          <div><b>Arjun, 28 <svg><use href="#i-check"/></svg></b><small>Product Designer · Pune</small><br><span class="bt glass"><svg class="ic"><use href="#i-eye"/></svg>Preview profile</span></div>
+        </div>
+        <div class="strip">
+          <div><img src="https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=200&h=240&fit=crop" alt=""></div>
+          <div><img src="https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=200&h=240&fit=crop" alt=""></div>
+          <div class="add">+</div>
+          <div class="add">+</div>
+        </div>
+        <div class="meter glass"><div class="r">Profile power <span>82%</span></div><div class="bar"><i></i></div><small>Add 2 more photos to reach 100%</small></div>
+        <div class="tiles"><div class="tile glass"><b>148</b><small>Likes</small></div><div class="tile glass"><b>23</b><small>Matches</small></div><div class="tile glass"><b>5</b><small>Super likes</small></div></div>
+        <div class="gold"><svg class="ic"><use href="#i-crown"/></svg><div><b>Sparkmate Gold</b><small>See your 12 admirers</small></div><div class="go">Upgrade</div></div>
+        <nav class="nav glass">
+          <a><svg class="ic"><use href="#i-heart-o"/></svg></a>
+          <a><svg class="ic"><use href="#i-flame"/></svg></a>
+          <a class="c"><svg class="ic"><use href="#i-heart"/></svg></a>
+          <a><svg class="ic"><use href="#i-chat"/></svg></a>
+          <a class="on"><svg class="ic"><use href="#i-user"/></svg></a>
+        </nav>
+      </div>
+      <div class="home-ind"></div>
+    </div><div class="cap">Profile</div></div>
+  </div>
+
+  <div class="notes">
+    <div><h3>Why it feels premium</h3>Layered glass over warm gradient light, with rounded, consistent shapes throughout. The polish comes from the lighting and the details.</div>
+    <div><h3>UX improvements</h3>Daily Picks appear as a row of profile circles at the top of Discover, so Daily no longer needs its own tab. The heart button in the middle of the nav always takes you back to swiping, and empty photo slots invite you to add more.</div>
+    <div><h3>Best for</h3>A friendly, upbeat brand. It stands out from the many purple and dark dating apps.</div>
+  </div>
+</div>
+<script>
+// Shared inline SVG icon sprite for the SparkMate mockups.
+document.body.insertAdjacentHTML('afterbegin', `
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-9.5-9.2C1 8.3 3.3 4.5 7 4.5c2.1 0 3.6 1.1 5 2.9 1.4-1.8 2.9-2.9 5-2.9 3.7 0 6 3.8 4.5 7.3C19.5 16.4 12 21 12 21z" fill="currentColor"/></symbol>
+  <symbol id="i-heart-o" viewBox="0 0 24 24"><path d="M12 20s-7-4.3-8.8-8.6C1.8 8.2 4 5 7.2 5c1.9 0 3.4 1 4.8 2.8C13.4 6 14.9 5 16.8 5 20 5 22.2 8.2 20.8 11.4 19 15.7 12 20 12 20z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" fill="currentColor"/></symbol>
+  <symbol id="i-rewind" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7z" fill="currentColor"/></symbol>
+  <symbol id="i-flame" viewBox="0 0 24 24"><path d="M12 22c4 0 7-2.8 7-6.8 0-4.4-3.6-6.6-4.3-10.7-2.4 1.6-3.7 4-3.7 6.3-1-.6-1.8-1.8-2-3.3C7 9.2 5 11.8 5 15.2 5 19.2 8 22 12 22z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4h0A1.5 1.5 0 0 1 4 14.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 21c1-4 4.2-6 8-6s7 2 8 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="16" cy="7" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="10" cy="17" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M16 16l4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M12 2l2.4 1.8 3-.2.9 2.9 2.5 1.7-1 2.8 1 2.8-2.5 1.7-.9 2.9-3-.2L12 22l-2.4-1.8-3 .2-.9-2.9-2.5-1.7 1-2.8-1-2.8 2.5-1.7.9-2.9 3 .2z" fill="currentColor"/><path d="M8.5 12.2l2.3 2.3 4.7-4.8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="10" r="2.3" fill="currentColor"/></symbol>
+  <symbol id="i-bag" viewBox="0 0 24 24"><rect x="3.5" y="7" width="17" height="12.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+  <symbol id="i-crown" viewBox="0 0 24 24"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z" fill="currentColor"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8.5A1.5 1.5 0 0 1 5.5 7H8l1.5-2.5h5L16 7h2.5A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.2-7.5 9.5-4.3-1.3-7.5-4.9-7.5-9.5V6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+</svg>`);
+
+// Status bar + dynamic island, injected into every .phone
+document.querySelectorAll('.phone').forEach(p => {
+  p.insertAdjacentHTML('afterbegin',
+    '<div class="island"></div><div class="status"><span>9:41</span><span class="sb-r"><i></i><i></i><i></i><b></b></span></div>');
+});
+</script>
+</body>
+</html>

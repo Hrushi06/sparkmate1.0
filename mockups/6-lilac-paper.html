@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lilac Paper</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* Shared presentation shell for the SparkMate mockups (phone frame, page layout). */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { -webkit-font-smoothing: antialiased; }
+body { min-height: 100vh; padding: 40px 16px 64px; }
+svg.ic { width: 22px; height: 22px; flex: none; display: block; }
+img { display: block; }
+
+.page { max-width: 1240px; margin: 0 auto; }
+.intro { display: flex; flex-wrap: wrap; gap: 24px 48px; align-items: flex-end; justify-content: space-between; margin-bottom: 40px; }
+.intro .back { font-size: 13px; text-decoration: none; opacity: .7; display: inline-block; margin-bottom: 14px; color: inherit; }
+.intro h1 { line-height: 1.02; }
+.intro p { max-width: 520px; margin-top: 12px; line-height: 1.55; }
+.swatches { display: flex; gap: 8px; }
+.swatches span { width: 36px; height: 36px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(127,127,127,.25); }
+
+.phones { display: flex; flex-wrap: wrap; gap: 36px; justify-content: center; }
+.phone-wrap { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.phone-wrap .cap { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; opacity: .6; }
+.phone {
+  position: relative; width: 375px; height: 790px; border-radius: 52px; overflow: hidden;
+  box-shadow: 0 0 0 10px #111, 0 0 0 11px #2a2a2a, 0 40px 80px -20px rgba(0,0,0,.45);
+  display: flex; flex-direction: column;
+}
+.island { position: absolute; top: 11px; left: 50%; transform: translateX(-50%); width: 120px; height: 34px; background: #000; border-radius: 20px; z-index: 50; }
+.status { height: 54px; flex: none; display: flex; justify-content: space-between; align-items: center; padding: 6px 30px 0 34px; font-size: 15px; font-weight: 600; position: relative; z-index: 40; }
+.sb-r { display: flex; gap: 3px; align-items: flex-end; }
+.sb-r i { width: 3px; background: currentColor; border-radius: 1px; }
+.sb-r i:nth-child(1) { height: 5px; } .sb-r i:nth-child(2) { height: 8px; } .sb-r i:nth-child(3) { height: 11px; }
+.sb-r b { width: 24px; height: 11px; border: 1.5px solid currentColor; border-radius: 3px; margin-left: 6px; position: relative; opacity: .9; }
+.sb-r b::after { content: ""; position: absolute; inset: 1.5px; right: 5px; background: currentColor; border-radius: 1px; }
+.screen { flex: 1; overflow: hidden; position: relative; display: flex; flex-direction: column; }
+.scroll { flex: 1; overflow: hidden; }
+.home-ind { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); width: 134px; height: 5px; border-radius: 3px; background: currentColor; opacity: .85; z-index: 60; }
+
+.notes { margin-top: 56px; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 20px; }
+.notes div { padding: 20px; border-radius: 18px; line-height: 1.5; font-size: 14px; }
+.notes h3 { font-size: 15px; margin-bottom: 6px; }
+
+@media (max-width: 420px) {
+  body { padding-top: 24px; }
+  .phone { width: 100%; max-width: 375px; }
+  .phone-wrap { width: 100%; }
+}
+</style>
+<style>
+  :root {
+    --paper: #F7F4FB; --card: #FFFFFF; --line: #E7E0F2; --lilac: #ECE5FB; --lilac2: #D9CCF7;
+    --ink: #1D1830; --ink2: #686180; --ink3: #A39DB8;
+    --violet: #6D28D9; --rose: #F43F5E;
+    --serif: "Instrument Serif", Georgia, serif; --sans: "Instrument Sans", system-ui, sans-serif;
+  }
+  body { background: #ECE7F5; color: var(--ink); font-family: var(--sans); }
+  .intro h1 { font-family: var(--serif); font-weight: 400; font-size: clamp(46px, 7.5vw, 84px); letter-spacing: -.01em; }
+  .intro h1 em { color: var(--violet); }
+  .intro p { color: var(--ink2); }
+  .phone { background: var(--paper); color: var(--ink); }
+  .notes div { background: var(--card); border: 1px solid var(--line); color: var(--ink2); }
+  .notes h3 { font-family: var(--serif); font-weight: 400; font-size: 23px; color: var(--ink); }
+
+  .top { display: flex; align-items: center; justify-content: space-between; padding: 2px 20px 8px; }
+  .logo { font-family: var(--serif); font-size: 28px; font-style: italic; }
+  .logo b { font-style: normal; color: var(--violet); }
+  .rd { width: 40px; height: 40px; border-radius: 50%; background: var(--card); border: 1px solid var(--line); display: grid; place-items: center; }
+  .rd svg { width: 19px; height: 19px; }
+  .rd img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+
+  .feed { padding: 0 16px; }
+  .eb { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--ink2); }
+  .eb .score { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--violet); }
+  .eb .score i { width: 60px; height: 5px; border-radius: 3px; background: var(--lilac); position: relative; overflow: hidden; display: block; }
+  .eb .score i::after { content: ""; position: absolute; inset: 0; width: 92%; background: var(--violet); border-radius: 3px; }
+  .nm { font-family: var(--serif); font-size: 50px; line-height: .95; margin: 6px 0 12px; display: flex; align-items: baseline; gap: 10px; }
+  .nm i { font-size: 32px; color: var(--ink2); }
+  .nm svg { width: 22px; height: 22px; color: var(--violet); align-self: center; }
+  .mosaic { display: grid; grid-template-columns: 2fr 1fr; grid-template-rows: 1fr 1fr; gap: 6px; height: 268px; }
+  .mosaic div { border-radius: 18px; overflow: hidden; background: var(--lilac); }
+  .mosaic div:first-child { grid-row: span 2; }
+  .mosaic img { width: 100%; height: 100%; object-fit: cover; }
+  .mosaic .more { display: grid; place-items: center; font-family: var(--serif); font-size: 26px; color: var(--violet); position: relative; }
+  .mosaic .more img { position: absolute; inset: 0; filter: blur(2px) brightness(.85); }
+  .mosaic .more span { position: relative; color: #fff; }
+  .tags { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+  .tags span { font-size: 12px; font-weight: 500; padding: 6px 10px; border-radius: 99px; background: var(--card); border: 1px solid var(--line); display: flex; gap: 5px; align-items: center; }
+  .tags svg { width: 14px; height: 14px; color: var(--violet); }
+  .prompt { margin-top: 10px; background: var(--lilac); border-radius: 20px; padding: 14px 16px; position: relative; }
+  .prompt small { font-size: 12px; font-weight: 600; color: var(--violet); }
+  .prompt p { font-family: var(--serif); font-size: 22px; line-height: 1.15; margin-top: 4px; padding-right: 40px; }
+  .prompt .h { position: absolute; right: 12px; bottom: 12px; width: 36px; height: 36px; border-radius: 50%; background: var(--card); color: var(--rose); display: grid; place-items: center; }
+  .prompt .h svg { width: 18px; height: 18px; }
+
+  .dock { position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 16px 30px; background: linear-gradient(180deg, rgba(247,244,251,0), var(--paper) 25%); }
+  .dec { display: flex; gap: 10px; margin-bottom: 12px; }
+  .dec div { height: 52px; border-radius: 18px; display: flex; align-items: center; justify-content: center; gap: 8px; font-weight: 600; font-size: 15px; }
+  .dec svg { width: 20px; height: 20px; }
+  .dec .p { flex: 1; background: var(--card); border: 1px solid var(--line); }
+  .dec .s { width: 52px; background: var(--card); border: 1px solid var(--line); color: var(--violet); }
+  .dec .l { flex: 1.5; background: var(--violet); color: #fff; box-shadow: 0 12px 24px -12px rgba(109,40,217,.7); }
+  .tabs { display: flex; justify-content: space-between; padding: 0 14px; }
+  .tabs a { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 10.5px; font-weight: 500; color: var(--ink3); position: relative; }
+  .tabs a.on { color: var(--violet); font-weight: 700; }
+  .tabs .d { position: absolute; top: -1px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--rose); }
+  .sdock { position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 16px 30px; background: var(--paper); border-top: 1px solid var(--line); }
+
+  /* chats */
+  .hd { padding: 0 20px; }
+  .hd h2 { font-family: var(--serif); font-weight: 400; font-size: 46px; line-height: .95; }
+  .hd h2 em { color: var(--violet); }
+  .hd p { font-size: 13px; color: var(--ink2); margin-top: 6px; }
+  .turns { display: flex; gap: 10px; padding: 16px 16px 0; }
+  .turn { flex: 1; background: var(--card); border: 1px solid var(--line); border-radius: 20px; padding: 10px; }
+  .turn .tp { display: flex; gap: 8px; align-items: center; }
+  .turn img { width: 36px; height: 36px; border-radius: 50%; object-fit: cover; }
+  .turn b { font-size: 14px; }
+  .turn small { display: block; font-size: 11px; color: var(--rose); font-weight: 600; }
+  .turn p { font-family: var(--serif); font-size: 16px; line-height: 1.15; margin-top: 8px; }
+  .turn .rep { margin-top: 8px; font-size: 12px; font-weight: 600; color: var(--violet); background: var(--lilac); border-radius: 10px; padding: 7px; text-align: center; }
+  .sect { display: flex; justify-content: space-between; align-items: baseline; padding: 18px 20px 4px; }
+  .sect b { font-family: var(--serif); font-weight: 400; font-size: 22px; }
+  .sect span { font-size: 12.5px; color: var(--violet); font-weight: 600; }
+  .lk { margin: 8px 16px 0; border-radius: 18px; padding: 10px 12px; display: flex; align-items: center; gap: 10px; background: var(--ink); color: #fff; }
+  .lk .fs { display: flex; }
+  .lk .fs img { width: 30px; height: 30px; border-radius: 50%; object-fit: cover; filter: blur(2.5px); border: 2px solid var(--ink); }
+  .lk .fs img + img { margin-left: -10px; }
+  .lk span { flex: 1; font-size: 13px; font-weight: 600; }
+  .lk em { font-style: normal; font-size: 12px; font-weight: 700; color: var(--lilac2); }
+  .cv { display: flex; gap: 12px; padding: 11px 20px; align-items: center; border-bottom: 1px solid var(--line); }
+  .cv img { width: 50px; height: 50px; border-radius: 50%; object-fit: cover; }
+  .cb { flex: 1; min-width: 0; }
+  .ct { display: flex; justify-content: space-between; align-items: baseline; }
+  .ct b { font-family: var(--serif); font-weight: 400; font-size: 21px; }
+  .ct span { font-size: 11.5px; color: var(--ink3); }
+  .cv p { font-size: 13px; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* profile */
+  .cover { position: relative; margin: 0 16px; height: 300px; border-radius: 26px; overflow: hidden; }
+  .cover img { width: 100%; height: 100%; object-fit: cover; object-position: center 20%; }
+  .cover::after { content: ""; position: absolute; inset: 0; background: linear-gradient(transparent 45%, rgba(29,24,48,.8)); }
+  .cover .issue { position: absolute; top: 14px; left: 16px; z-index: 1; font-size: 11px; letter-spacing: .2em; text-transform: uppercase; color: #fff; font-weight: 600; opacity: .9; }
+  .cover .tt { position: absolute; left: 16px; bottom: 14px; z-index: 1; color: #fff; }
+  .cover .tt b { font-family: var(--serif); font-weight: 400; font-size: 48px; line-height: .9; display: block; }
+  .cover .tt b i { opacity: .8; }
+  .cover .tt small { font-size: 13px; opacity: .85; }
+  .cover .ed { position: absolute; right: 14px; bottom: 16px; z-index: 1; padding: 9px 14px; border-radius: 99px; background: #fff; font-size: 13px; font-weight: 600; display: flex; gap: 6px; align-items: center; }
+  .cover .ed svg { width: 15px; height: 15px; }
+  .todo { margin: 12px 16px 0; background: var(--card); border: 1px solid var(--line); border-radius: 22px; padding: 14px 16px; }
+  .todo .r { display: flex; justify-content: space-between; align-items: center; }
+  .todo .r b { font-family: var(--serif); font-weight: 400; font-size: 21px; }
+  .todo .r span { font-size: 13px; font-weight: 700; color: var(--violet); }
+  .todo .it { display: flex; align-items: center; gap: 10px; font-size: 13.5px; margin-top: 10px; }
+  .todo .it i { width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid var(--lilac2); flex: none; }
+  .todo .it.ok i { background: var(--violet); border-color: var(--violet); box-shadow: inset 0 0 0 4px var(--violet), inset 0 0 0 10px #fff; }
+  .todo .it.ok span { color: var(--ink3); text-decoration: line-through; }
+  .todo .it em { margin-left: auto; font-style: normal; font-size: 11.5px; color: var(--violet); font-weight: 600; }
+  .gold { margin: 10px 16px 0; border-radius: 22px; padding: 14px 16px; background: linear-gradient(120deg, #6D28D9, #9333EA 60%, #DB2777); color: #fff; display: flex; align-items: center; gap: 12px; }
+  .gold svg { width: 24px; height: 24px; }
+  .gold div { flex: 1; }
+  .gold b { font-family: var(--serif); font-weight: 400; font-size: 21px; display: block; line-height: 1.05; }
+  .gold small { font-size: 12px; opacity: .85; }
+  .gold .bt { background: #fff; color: var(--violet); font-size: 12.5px; font-weight: 700; padding: 9px 14px; border-radius: 99px; flex: none; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="intro">
+    <div>
+      <a class="back" href="index.html">← All directions</a>
+      <h1>Direction 06<br><em>Lilac Paper</em></h1>
+      <p>Editorial Warmth's magazine layout, in your existing purple brand. Lilac-tinted paper, large italic serif names, photo collages and prompt cards. Your users will still recognise it, but it looks much more refined.</p>
+    </div>
+    <div class="swatches"><span style="background:#F7F4FB"></span><span style="background:#ECE5FB"></span><span style="background:#6D28D9"></span><span style="background:#F43F5E"></span><span style="background:#1D1830"></span></div>
+  </div>
+
+  <div class="phones">
+    <div class="phone-wrap"><div class="phone">
+      <div class="screen">
+        <div class="top"><div class="rd"><img src="https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=120&h=120&fit=crop" alt=""></div><div class="logo"><b>✦</b> sparkmate</div><div class="rd"><svg class="ic"><use href="#i-sliders"/></svg></div></div>
+        <div class="feed">
+          <div class="eb"><span>Mumbai · 4 km away</span><span class="score">92% match <i></i></span></div>
+          <div class="nm">Riya <i>25</i> <svg><use href="#i-check"/></svg></div>
+          <div class="mosaic">
+            <div><img src="https://images.unsplash.com/photo-1438761681033-6461ffad8d80?w=600&h=700&fit=crop" alt=""></div>
+            <div><img src="https://images.unsplash.com/photo-1438761681033-6461ffad8d80?w=300&h=300&fit=crop&crop=entropy&q=60&sat=-20" alt="" style="object-position:30% 70%"></div>
+            <div class="more"><img src="https://images.unsplash.com/photo-1438761681033-6461ffad8d80?w=300&h=300&fit=crop&crop=top" alt=""><span>+4</span></div>
+          </div>
+          <div class="tags"><span><svg class="ic"><use href="#i-bag"/></svg>Lawyer</span><span><svg class="ic"><use href="#i-heart-o"/></svg>Long-term</span><span>🎬 Films</span><span>🧘 Yoga</span></div>
+          <div class="prompt"><small>A green flag I look for</small><p>Someone who texts back "home safe?"</p><div class="h"><svg class="ic"><use href="#i-heart"/></svg></div></div>
+        </div>
+        <div class="dock">
+          <div class="dec"><div class="p"><svg class="ic"><use href="#i-x"/></svg>Pass</div><div class="s"><svg class="ic"><use href="#i-star"/></svg></div><div class="l"><svg class="ic"><use href="#i-heart"/></svg>Like</div></div>
+          <div class="tabs">
+            <a class="on"><svg class="ic"><use href="#i-heart"/></svg>Discover</a>
+            <a><svg class="ic"><use href="#i-sparkle"/></svg>Daily</a>
+            <a><svg class="ic"><use href="#i-flame"/></svg>Confess</a>
+            <a><svg class="ic"><use href="#i-star"/></svg>Likes</a>
+            <a><svg class="ic"><use href="#i-chat"/></svg>Chats<i class="d"></i></a>
+          </div>
+        </div>
+      </div>
+      <div class="home-ind"></div>
+    </div><div class="cap">Discover</div></div>
+
+    <div class="phone-wrap"><div class="phone">
+      <div class="screen">
+        <div class="hd"><h2>Let's <em>talk</em></h2><p>You have 2 replies waiting</p></div>
+        <div class="turns">
+          <div class="turn"><div class="tp"><img src="https://images.unsplash.com/photo-1438761681033-6461ffad8d80?w=120&h=120&fit=crop" alt=""><div><b>Riya</b><small>Your turn</small></div></div><p>"So what's your go-to karaoke song?"</p><div class="rep">Reply</div></div>
+          <div class="turn"><div class="tp"><img src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=120&h=120&fit=crop" alt=""><div><b>Aanya</b><small>Your turn</small></div></div><p>"Okay, I'm intrigued. Tell me more."</p><div class="rep">Reply</div></div>
+        </div>
+        <div class="lk"><div class="fs"><img src="https://images.unsplash.com/photo-1524504388940-b1c1722653e1?w=80&h=80&fit=crop" alt=""><img src="https://images.unsplash.com/photo-1529626455594-4ff0802cfb7e?w=80&h=80&fit=crop" alt=""><img src="https://images.unsplash.com/photo-1517841905240-472988babdf9?w=80&h=80&fit=crop" alt=""></div><span>12 people like you</span><em>See them →</em></div>
+        <div class="sect"><b>All conversations</b><span>Edit</span></div>
+        <div class="cv"><img src="https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=120&h=120&fit=crop" alt=""><div class="cb"><div class="ct"><b>Sana</b><span>1h</span></div><p>You: Haha okay, bookstore it is</p></div></div>
+        <div class="cv"><img src="https://images.unsplash.com/photo-1517841905240-472988babdf9?w=120&h=120&fit=crop" alt=""><div class="cb"><div class="ct"><b>Meera</b><span>Mon</span></div><p>Liked your prompt about chai</p></div></div>
+        <div class="sdock">
+          <div class="tabs">
+            <a><svg class="ic"><use href="#i-heart-o"/></svg>Discover</a>
+            <a><svg class="ic"><use href="#i-sparkle"/></svg>Daily</a>
+            <a><svg class="ic"><use href="#i-flame"/></svg>Confess</a>
+            <a><svg class="ic"><use href="#i-star"/></svg>Likes</a>
+            <a class="on"><svg class="ic"><use href="#i-chat"/></svg>Chats</a>
+          </div>
+        </div>
+      </div>
+      <div class="home-ind"></div>
+    </div><div class="cap">Matches &amp; Chats</div></div>
+
+    <div class="phone-wrap"><div class="phone">
+      <div class="screen">
+        <div class="top"><div class="logo" style="font-size:26px">My profile</div><div class="rd"><svg class="ic"><use href="#i-gear"/></svg></div></div>
+        <div class="cover">
+          <img src="https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=700&h=800&fit=crop" alt="">
+          <div class="issue">✦ Verified profile</div>
+          <div class="tt"><b>Arjun <i>28</i></b><small>Product Designer · Pune</small></div>
+          <div class="ed"><svg class="ic"><use href="#i-edit"/></svg>Edit</div>
+        </div>
+        <div class="todo">
+          <div class="r"><b>Finish your profile</b><span>82%</span></div>
+          <div class="it ok"><i></i><span>Add 4 photos</span></div>
+          <div class="it"><i></i><span>Answer one more prompt</span><em>+15%</em></div>
+          <div class="it"><i></i><span>Record a voice intro</span><em>+3%</em></div>
+        </div>
+        <div class="gold"><svg class="ic"><use href="#i-crown"/></svg><div><b>Sparkmate Gold</b><small>See who likes you · Unlimited likes</small></div><div class="bt">Upgrade</div></div>
+        <div class="sdock">
+          <div class="tabs">
+            <a><svg class="ic"><use href="#i-heart-o"/></svg>Discover</a>
+            <a><svg class="ic"><use href="#i-sparkle"/></svg>Daily</a>
+            <a><svg class="ic"><use href="#i-flame"/></svg>Confess</a>
+            <a><svg class="ic"><use href="#i-star"/></svg>Likes</a>
+            <a><svg class="ic"><use href="#i-chat"/></svg>Chats</a>
+          </div>
+        </div>
+      </div>
+      <div class="home-ind"></div>
+    </div><div class="cap">Profile</div></div>
+  </div>
+
+  <div class="notes">
+    <div><h3>Why it feels premium</h3>Large italic serif names on a lilac-tinted background feel like a luxury magazine, and your purple stays the hero color.</div>
+    <div><h3>UX improvements</h3>A photo collage shows more of the person at a glance. "Your turn" cards let you reply straight from Chats. A profile checklist shows how much each task adds.</div>
+    <div><h3>Best for</h3>Getting the Editorial look without rebranding. Your purple logo and icon stay as they are.</div>
+  </div>
+</div>
+<script>
+// Shared inline SVG icon sprite for the SparkMate mockups.
+document.body.insertAdjacentHTML('afterbegin', `
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-9.5-9.2C1 8.3 3.3 4.5 7 4.5c2.1 0 3.6 1.1 5 2.9 1.4-1.8 2.9-2.9 5-2.9 3.7 0 6 3.8 4.5 7.3C19.5 16.4 12 21 12 21z" fill="currentColor"/></symbol>
+  <symbol id="i-heart-o" viewBox="0 0 24 24"><path d="M12 20s-7-4.3-8.8-8.6C1.8 8.2 4 5 7.2 5c1.9 0 3.4 1 4.8 2.8C13.4 6 14.9 5 16.8 5 20 5 22.2 8.2 20.8 11.4 19 15.7 12 20 12 20z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" fill="currentColor"/></symbol>
+  <symbol id="i-rewind" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7z" fill="currentColor"/></symbol>
+  <symbol id="i-flame" viewBox="0 0 24 24"><path d="M12 22c4 0 7-2.8 7-6.8 0-4.4-3.6-6.6-4.3-10.7-2.4 1.6-3.7 4-3.7 6.3-1-.6-1.8-1.8-2-3.3C7 9.2 5 11.8 5 15.2 5 19.2 8 22 12 22z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4h0A1.5 1.5 0 0 1 4 14.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 21c1-4 4.2-6 8-6s7 2 8 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="16" cy="7" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="10" cy="17" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M16 16l4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M12 2l2.4 1.8 3-.2.9 2.9 2.5 1.7-1 2.8 1 2.8-2.5 1.7-.9 2.9-3-.2L12 22l-2.4-1.8-3 .2-.9-2.9-2.5-1.7 1-2.8-1-2.8 2.5-1.7.9-2.9 3 .2z" fill="currentColor"/><path d="M8.5 12.2l2.3 2.3 4.7-4.8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="10" r="2.3" fill="currentColor"/></symbol>
+  <symbol id="i-bag" viewBox="0 0 24 24"><rect x="3.5" y="7" width="17" height="12.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+  <symbol id="i-crown" viewBox="0 0 24 24"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z" fill="currentColor"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8.5A1.5 1.5 0 0 1 5.5 7H8l1.5-2.5h5L16 7h2.5A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.2-7.5 9.5-4.3-1.3-7.5-4.9-7.5-9.5V6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+</svg>`);
+
+// Status bar + dynamic island, injected into every .phone
+document.querySelectorAll('.phone').forEach(p => {
+  p.insertAdjacentHTML('afterbegin',
+    '<div class="island"></div><div class="status"><span>9:41</span><span class="sb-r"><i></i><i></i><i></i><b></b></span></div>');
+});
+</script>
+</body>
+</html>

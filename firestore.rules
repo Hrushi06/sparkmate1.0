@@ -1,0 +1,369 @@
+rules_version = '2';
+
+// ═══════════════════════════════════════════════════════════════
+// SparkMate — Firestore Security Rules
+// ═══════════════════════════════════════════════════════════════
+// Principles:
+//  • The client is never trusted with money, status or matching.
+//    Premium, boosts, verification, bans, matches, swipe counts and
+//    notifications are written ONLY by Cloud Functions (Admin SDK
+//    bypasses these rules).
+//  • Private data (email, phone, birth date, FCM token) lives in
+//    users/{uid}/private/info, readable only by its owner.
+//  • Public coordinates must be coarse (rounded to 2 decimals,
+//    roughly 1 km) so nobody can pinpoint where another user lives.
+//  • Anything not matched below is denied.
+// ═══════════════════════════════════════════════════════════════
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ── Helpers ──────────────────────────────────────────────
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function me() {
+      return request.auth.uid;
+    }
+
+    function userDoc(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    function notBanned() {
+      return !exists(userDoc(me()))
+        || get(userDoc(me())).data.get('isBanned', false) != true;
+    }
+
+    function changedKeys() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    // Fields only Cloud Functions / admins may set on a user doc.
+    function serverOnlyUserFields() {
+      return [
+        'isPremium', 'premiumTier', 'premiumExpiresAt', 'premiumSource',
+        'lastPaymentId',
+        'isVerified', 'verifiedAt',
+        'isBanned', 'bannedAt',
+        'isBoostActive', 'boostExpiresAt', 'boostActivatedAt', 'boostCredits',
+        'deviceIds'
+      ];
+    }
+
+    // Fields that must never be on the PUBLIC user doc.
+    function privateUserFields() {
+      return ['email', 'phone', 'dob', 'birthday', 'fcmToken'];
+    }
+
+    function forbiddenUserFields() {
+      return serverOnlyUserFields().concat(privateUserFields());
+    }
+
+    // A coordinate rounded to 2 decimal places (≈1.1 km), or absent.
+    function isCoarse(v) {
+      return v == null
+        || ((v is float || v is int)
+            && math.abs(v * 100 - math.round(v * 100)) < 0.001);
+    }
+
+    function hasCoarseLocation(data) {
+      return isCoarse(data.get('latitude', null))
+        && isCoarse(data.get('longitude', null));
+    }
+
+    function validAge(data) {
+      return !('age' in data)
+        || (data.age is int && data.age >= 18 && data.age <= 100);
+    }
+
+    // Users may only ask for verification; approving it is server-side.
+    function validVerificationStatus(data) {
+      return !('verificationStatus' in data)
+        || data.verificationStatus == 'pending';
+    }
+
+    // Chat IDs are "uidA_uidB" (sorted).
+    function isChatParticipant(chatId) {
+      let parts = chatId.split('_');
+      return isAuthenticated()
+        && parts.size() == 2
+        && (parts[0] == me() || parts[1] == me());
+    }
+
+    function chatPartner(chatId) {
+      let parts = chatId.split('_');
+      return parts[0] == me() ? parts[1] : parts[0];
+    }
+
+    function isMatchedWith(otherUid) {
+      return exists(/databases/$(database)/documents/matches/$(me())/users/$(otherUid));
+    }
+
+    // ── Users ────────────────────────────────────────────────
+    match /users/{userId} {
+      // Profiles are public to signed-in users (swipe deck, chat
+      // headers). Keep anything sensitive in /private.
+      allow read: if isAuthenticated();
+
+      allow create: if isOwner(userId)
+        && !request.resource.data.keys().hasAny(forbiddenUserFields())
+        && hasCoarseLocation(request.resource.data)
+        && validAge(request.resource.data)
+        && validVerificationStatus(request.resource.data);
+
+      allow update: if isOwner(userId)
+        && !changedKeys().hasAny(forbiddenUserFields())
+        && (!changedKeys().hasAny(['latitude', 'longitude'])
+            || hasCoarseLocation(request.resource.data))
+        && (!changedKeys().hasAny(['age'])
+            || validAge(request.resource.data))
+        && (!changedKeys().hasAny(['verificationStatus'])
+            || validVerificationStatus(request.resource.data));
+
+      allow delete: if isOwner(userId);
+
+      // Private data: email, phone, birth date, FCM token.
+      match /private/{docId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      // Blocks are created by the blockUser function; owners may
+      // read and remove (unblock) their own.
+      match /blocked_users/{blockedId} {
+        allow read, delete: if isOwner(userId);
+      }
+    }
+
+    // ── Swipes ───────────────────────────────────────────────
+    // swipes/{uid}/{liked|passed|superLiked}/{otherUid}
+    // Only the owner can see or write their swipes. Matching,
+    // daily limits and notifications run in Cloud Functions.
+    match /swipes/{userId} {
+      allow read: if isOwner(userId);
+
+      match /{kind}/{otherUserId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && kind in ['liked', 'passed', 'superLiked']
+          && otherUserId != userId
+          && request.resource.data.keys().hasOnly(['timestamp'])
+          && notBanned();
+        // Rewind
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    // ── Matches (server-written only) ────────────────────────
+    match /matches/{userId} {
+      allow read: if isOwner(userId);
+      match /users/{matchedUserId} {
+        allow read: if isOwner(userId);
+        allow write: if false;
+      }
+    }
+
+    // ── Chats ────────────────────────────────────────────────
+    // Only matched participants can talk. Chats are created and
+    // deleted by Cloud Functions; clients update preview/typing.
+    match /chats/{chatId} {
+      allow read: if isChatParticipant(chatId);
+
+      allow create, update: if isChatParticipant(chatId)
+        && isMatchedWith(chatPartner(chatId))
+        && (resource == null
+              ? request.resource.data.keys()
+              : changedKeys())
+           .hasOnly(['lastMessage', 'lastMessageTime',
+                     'lastMessageSenderId', 'typing_' + me()]);
+
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow read: if isChatParticipant(chatId);
+
+        allow create: if isChatParticipant(chatId)
+          && isMatchedWith(chatPartner(chatId))
+          && notBanned()
+          && request.resource.data.senderId == me()
+          && request.resource.data.keys().hasOnly([
+               'senderId', 'text', 'timestamp', 'seen', 'isRead',
+               'replyTo', 'imageUrl', 'type'])
+          && request.resource.data.get('text', '') is string
+          && request.resource.data.get('text', '').size() <= 2000
+          && request.resource.data.timestamp == request.time;
+
+        allow update: if isChatParticipant(chatId) && (
+          // Recipient marks as read
+          (changedKeys().hasOnly(['seen', 'isRead'])
+            && resource.data.senderId != me())
+          ||
+          // Anyone in the chat changes only their own reaction
+          (changedKeys().hasOnly(['reactions'])
+            && request.resource.data.reactions
+                 .diff(resource.data.get('reactions', {}))
+                 .affectedKeys().hasOnly([me()]))
+        );
+
+        // Senders can delete their own messages.
+        allow delete: if isChatParticipant(chatId)
+          && resource.data.senderId == me();
+      }
+    }
+
+    // ── Reports (write-only for users) ───────────────────────
+    match /reports/{reportId} {
+      allow create: if isAuthenticated()
+        && (request.resource.data.get('reporterId', null) == me()
+            || request.resource.data.get('reportedBy', null) == me());
+      allow read, update, delete: if false;
+    }
+
+    // ── Stories ──────────────────────────────────────────────
+    match /stories/{storyId} {
+      allow read: if isAuthenticated();
+
+      allow create: if isAuthenticated()
+        && request.resource.data.uid == me()
+        && request.resource.data.keys().hasOnly([
+             'uid', 'imageUrl', 'caption', 'createdAt', 'expiresAt',
+             'viewedBy'])
+        && request.resource.data.get('viewedBy', []).size() == 0;
+
+      allow update: if isAuthenticated() && (
+        resource.data.uid == me()
+        ||
+        // A viewer may only add themselves to viewedBy.
+        (changedKeys().hasOnly(['viewedBy'])
+          && request.resource.data.viewedBy.toSet()
+               .hasAll(resource.data.get('viewedBy', []).toSet())
+          && request.resource.data.viewedBy.toSet()
+               .difference(resource.data.get('viewedBy', []).toSet())
+               .hasOnly([me()]))
+      );
+
+      allow delete: if isAuthenticated() && resource.data.uid == me();
+    }
+
+    // ── Notifications (server-written only) ──────────────────
+    match /notifications/{notificationId} {
+      allow read: if isAuthenticated() && resource.data.to == me();
+      allow update: if isAuthenticated()
+        && resource.data.to == me()
+        && changedKeys().hasOnly(['read']);
+      allow create, delete: if false;
+    }
+
+    // ── Swipe counts (server-written only) ───────────────────
+    match /swipe_counts/{userId} {
+      allow read: if isOwner(userId);
+      allow write: if false;
+    }
+
+    // ── Profile views ────────────────────────────────────────
+    // views/{viewedUid}/viewers/{viewerUid}
+    match /views/{viewedUserId} {
+      match /viewers/{viewerUserId} {
+        allow read: if isOwner(viewedUserId);
+        allow create, update: if isOwner(viewerUserId)
+          && viewerUserId != viewedUserId
+          && request.resource.data.keys().hasOnly(['timestamp']);
+      }
+    }
+
+    // ── Confessions ──────────────────────────────────────────
+    match /confessions/{confessionId} {
+      allow read: if isAuthenticated();
+
+      allow create: if isAuthenticated()
+        && notBanned()
+        && request.resource.data.authorUid == me()
+        && request.resource.data.keys().hasOnly([
+             'text', 'moodTag', 'anonymousAvatar', 'authorUid',
+             'sparkCount', 'commentCount', 'sparkedBy', 'createdAt'])
+        && request.resource.data.text is string
+        && request.resource.data.text.size() <= 1000
+        && request.resource.data.sparkCount == 0
+        && request.resource.data.commentCount == 0
+        && request.resource.data.get('sparkedBy', []).size() == 0;
+
+      allow update: if isAuthenticated() && (
+        sparkToggle() || commentCountBump()
+      );
+
+      allow delete: if isAuthenticated()
+        && resource.data.authorUid == me();
+
+      function oldSparks() {
+        return resource.data.get('sparkedBy', []).toSet();
+      }
+      function newSparks() {
+        return request.resource.data.get('sparkedBy', []).toSet();
+      }
+      // Add or remove only yourself, and move sparkCount by exactly 1.
+      function sparkToggle() {
+        return changedKeys().hasOnly(['sparkedBy', 'sparkCount'])
+          && (
+            (newSparks().difference(oldSparks()) == [me()].toSet()
+              && oldSparks().difference(newSparks()).size() == 0
+              && request.resource.data.sparkCount
+                   == resource.data.sparkCount + 1)
+            ||
+            (oldSparks().difference(newSparks()) == [me()].toSet()
+              && newSparks().difference(oldSparks()).size() == 0
+              && request.resource.data.sparkCount
+                   == resource.data.sparkCount - 1)
+          );
+      }
+      function commentCountBump() {
+        return changedKeys().hasOnly(['commentCount'])
+          && request.resource.data.commentCount
+               == resource.data.commentCount + 1;
+      }
+
+      match /comments/{commentId} {
+        allow read: if isAuthenticated();
+        allow create: if isAuthenticated()
+          && notBanned()
+          && request.resource.data.authorUid == me()
+          && request.resource.data.keys().hasOnly([
+               'text', 'authorUid', 'anonymousAvatar', 'createdAt'])
+          && request.resource.data.text is string
+          && request.resource.data.text.size() <= 500;
+        allow update: if false;
+        allow delete: if isAuthenticated()
+          && resource.data.authorUid == me();
+      }
+    }
+
+    // ── Confession reveal requests ───────────────────────────
+    // Accepting one (status → matched) triggers a Cloud Function
+    // that creates the match and the chat.
+    match /reveal_requests/{requestId} {
+      allow read: if isAuthenticated()
+        && (resource.data.fromUid == me() || resource.data.toUid == me());
+
+      allow create: if isAuthenticated()
+        && request.resource.data.fromUid == me()
+        && request.resource.data.toUid != me()
+        && request.resource.data.status == 'pending'
+        && request.resource.data.keys().hasOnly([
+             'fromUid', 'toUid', 'confessionId', 'status', 'createdAt']);
+
+      allow update: if isAuthenticated()
+        && resource.data.toUid == me()
+        && resource.data.status == 'pending'
+        && changedKeys().hasOnly(['status'])
+        && request.resource.data.status == 'matched';
+
+      allow delete: if false;
+    }
+
+    // Everything else (payments, devices, …) is server-only.
+  }
+}
