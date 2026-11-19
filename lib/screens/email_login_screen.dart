@@ -50,7 +50,6 @@ class _EmailLoginScreenState extends State<EmailLoginScreen>
   bool _obscureConfirm = true;
   bool _isLoading = false;
   bool _isGoogleLoading = false;
-  DateTime? _selectedDob;
   final _authService = AuthService();
 
   // ── Animation controllers ────────────────────────────────────────────────────
@@ -151,20 +150,6 @@ class _EmailLoginScreenState extends State<EmailLoginScreen>
         _snack('Please enter your name 😊');
         return;
       }
-      if (_selectedDob == null) {
-        _snack('Please select your date of birth 🎂');
-        return;
-      }
-      final now = DateTime.now();
-      int calculatedAge = now.year - _selectedDob!.year;
-      if (now.month < _selectedDob!.month ||
-          (now.month == _selectedDob!.month && now.day < _selectedDob!.day)) {
-        calculatedAge--;
-      }
-      if (calculatedAge < 18) {
-        _snack('You must be 18 or older to join SparkMate 🔞');
-        return;
-      }
       if (password != _confirmPasswordCtrl.text.trim()) {
         _snack('Passwords do not match 🔐');
         return;
@@ -207,29 +192,21 @@ class _EmailLoginScreenState extends State<EmailLoginScreen>
           password: password,
         );
 
-        final now = DateTime.now();
-        int calculatedAge = now.year - _selectedDob!.year;
-        if (now.month < _selectedDob!.month ||
-            (now.month == _selectedDob!.month && now.day < _selectedDob!.day)) {
-          calculatedAge--;
-        }
-
         final userRef = FirebaseFirestore.instance
             .collection('users')
             .doc(cred.user!.uid);
         // Public profile: visible to other signed-in users.
+        // Birthday (and so age) is asked in profile setup, not at signup.
         await userRef.set({
           'uid': cred.user!.uid,
           'fullName': _fullNameCtrl.text.trim(),
           'name': _fullNameCtrl.text.trim(),
-          'age': calculatedAge,
           'createdAt': FieldValue.serverTimestamp(),
         });
         // Private details: only this user can read them.
         await userRef.collection('private').doc('info').set({
           'email': email,
           'phone': _phoneCtrl.text.trim(),
-          'dob': _selectedDob?.toIso8601String(),
         }, SetOptions(merge: true));
         await DeviceSafetyService().bindDeviceToUser(cred.user!.uid);
         if (!mounted) return;
@@ -268,28 +245,6 @@ class _EmailLoginScreenState extends State<EmailLoginScreen>
     } finally {
       if (mounted) setState(() => _isGoogleLoading = false);
     }
-  }
-
-  Future<void> _pickDob() async {
-    final now = DateTime.now();
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: DateTime(now.year - 20),
-      firstDate: DateTime(1950),
-      lastDate: now.subtract(const Duration(days: 365 * 18)),
-      builder: (ctx, child) => Theme(
-        data: Theme.of(ctx).copyWith(
-          colorScheme: const ColorScheme.dark(
-            primary: AppColors.primarySoft,
-            onPrimary: Colors.white,
-            surface: Color(0xFF1F1B17),
-            onSurface: Colors.white,
-          ),
-        ),
-        child: child!,
-      ),
-    );
-    if (picked != null) setState(() => _selectedDob = picked);
   }
 
   bool _hasProfile(Map<String, dynamic>? data) =>
@@ -533,7 +488,6 @@ class _EmailLoginScreenState extends State<EmailLoginScreen>
                     _confirmPasswordCtrl.clear();
                     _fullNameCtrl.clear();
                     _phoneCtrl.clear();
-                    _selectedDob = null;
                   }),
                   child: RichText(
                     textAlign: TextAlign.center,
@@ -644,7 +598,6 @@ class _EmailLoginScreenState extends State<EmailLoginScreen>
           _confirmPasswordCtrl.clear();
           _fullNameCtrl.clear();
           _phoneCtrl.clear();
-          _selectedDob = null;
         }),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 250),
@@ -741,49 +694,6 @@ class _EmailLoginScreenState extends State<EmailLoginScreen>
           icon: Icons.phone_outlined,
           keyboardType: TextInputType.phone,
           inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-        ),
-        const SizedBox(height: 12),
-        // Date of birth picker
-        GestureDetector(
-          onTap: _pickDob,
-          child: Container(
-            height: 52,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: _selectedDob != null
-                    ? AppColors.primarySoft
-                    : Colors.white.withValues(alpha: 0.2),
-              ),
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.cake_outlined,
-                    color: Colors.white60, size: 20),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    _selectedDob != null
-                        ? '${_selectedDob!.day}/${_selectedDob!.month}/${_selectedDob!.year}'
-                        : 'Date of Birth',
-                    style: TextStyle(
-                      color: _selectedDob != null
-                          ? Colors.white
-                          : Colors.white38,
-                      fontSize: 15,
-                    ),
-                  ),
-                ),
-                Icon(Icons.calendar_today_outlined,
-                    color: _selectedDob != null
-                        ? AppColors.primarySoft
-                        : Colors.white38,
-                    size: 18),
-              ],
-            ),
-          ),
         ),
         const SizedBox(height: 12),
         _field(

@@ -44,21 +44,23 @@ class LocationService {
     return null;
   }
 
-  static Future<void> updateUserLocation() async {
+  /// Saves the user's city and coarse coordinates. Returns false if the
+  /// location couldn't be read (permission denied or services off).
+  static Future<bool> updateUserLocation() async {
     final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return;
+    if (user == null) return false;
 
     final position = await getCurrentPosition();
-    if (position != null) {
-      final city = await getCityName(position);
-      
-      await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
-        'location': city ?? 'Unknown Location',
-        // Rounded to ~1 km so other users can't pinpoint you.
-        'latitude': Backend.coarse(position.latitude),
-        'longitude': Backend.coarse(position.longitude),
-      }, SetOptions(merge: true));
-    }
+    if (position == null) return false;
+    final city = await getCityName(position);
+    
+    await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
+      'location': city ?? 'Unknown Location',
+      // Rounded to ~1 km so other users can't pinpoint you.
+      'latitude': Backend.coarse(position.latitude),
+      'longitude': Backend.coarse(position.longitude),
+    }, SetOptions(merge: true));
+    return true;
   }
 
   /// Calculates distance in miles between two coordinates

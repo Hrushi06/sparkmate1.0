@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:sparkmate/screens/swipe_screen.dart';
 import 'package:sparkmate/screens/match_list_screen.dart';
@@ -7,6 +9,8 @@ import 'package:sparkmate/screens/confession_feed_screen.dart';
 import 'package:sparkmate/screens/profile_screen.dart';
 import 'package:sparkmate/theme/app_colors.dart';
 import 'package:sparkmate/services/notification_service.dart';
+import 'package:sparkmate/services/location_service.dart';
+import 'package:sparkmate/theme/app_type.dart';
 
 /// App shell. Five tabs with Discover in the middle; opens on Discover.
 class MainScreen extends StatefulWidget {
@@ -39,10 +43,123 @@ class _MainScreenState extends State<MainScreen> {
   @override
   void initState() {
     super.initState();
-    // Initialize push notifications safely
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      NotificationService.initialize(context);
+    // Ask for notifications first, then location, so the prompts never overlap.
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await NotificationService.initialize(context);
+      await _maybeAskForLocation();
     });
+  }
+
+  static const _locationPromptKey = 'location_prompt_dismissed_at';
+  static const _locationPromptCooldown = Duration(days: 3);
+
+  /// Location is asked here, once the user is fully signed in, instead of
+  /// during signup. If it's already allowed we just refresh it silently.
+  Future<void> _maybeAskForLocation() async {
+    try {
+      final permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.whileInUse ||
+          permission == LocationPermission.always) {
+        await LocationService.updateUserLocation();
+        return;
+      }
+      if (permission == LocationPermission.deniedForever) return;
+
+      final prefs = await SharedPreferences.getInstance();
+      final dismissedAt = prefs.getInt(_locationPromptKey);
+      if (dismissedAt != null &&
+          DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(dismissedAt)) <
+              _locationPromptCooldown) {
+        return;
+      }
+
+      await Future.delayed(const Duration(milliseconds: 600));
+      if (!mounted) return;
+      final allow = await _showLocationSheet();
+      if (allow == true) {
+        await prefs.remove(_locationPromptKey);
+        final ok = await LocationService.updateUserLocation();
+        if (!ok && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text("Couldn't get your location. Turn on location services and try again."),
+          ));
+        }
+      } else {
+        await prefs.setInt(_locationPromptKey, DateTime.now().millisecondsSinceEpoch);
+      }
+    } catch (e) {
+      debugPrint("Location prompt failed: $e");
+    }
+  }
+
+  Future<bool?> _showLocationSheet() {
+    return showModalBottomSheet<bool>(
+      context: context,
+      backgroundColor: AppColors.surface(context),
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 76,
+                height: 76,
+                decoration: BoxDecoration(
+                  color: AppColors.themePrimaryLight(context),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(Icons.location_on_outlined, size: 36, color: AppColors.themePrimary(context)),
+              ),
+              const SizedBox(height: 18),
+              Text.rich(
+                TextSpan(children: [
+                  TextSpan(text: "Find people ", style: AppType.serif(context, size: 28)),
+                  TextSpan(
+                    text: "near you",
+                    style: AppType.serif(context, size: 28, italic: true, color: AppColors.themePrimary(context)),
+                  ),
+                ]),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 10),
+              Text(
+                "Allow location so we can show you matches nearby. Others only see your city, never your exact spot.",
+                textAlign: TextAlign.center,
+                style: AppType.sans(context, size: 14, height: 1.45, color: AppColors.textSecondary(context)),
+              ),
+              const SizedBox(height: 24),
+              SizedBox(
+                width: double.infinity,
+                height: 54,
+                child: ElevatedButton.icon(
+                  onPressed: () => Navigator.pop(sheetContext, true),
+                  icon: const Icon(Icons.my_location_rounded, size: 18),
+                  label: Text("Allow location",
+                      style: AppType.sans(context, size: 16, weight: FontWeight.w700, color: AppColors.onCta(context))),
+                  style: ElevatedButton.styleFrom(
+                    elevation: 0,
+                    backgroundColor: AppColors.cta(context),
+                    foregroundColor: AppColors.onCta(context),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
+              TextButton(
+                onPressed: () => Navigator.pop(sheetContext, false),
+                child: Text("Not now",
+                    style: AppType.sans(context, size: 15, weight: FontWeight.w600, color: AppColors.textSecondary(context))),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   @override

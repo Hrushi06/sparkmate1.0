@@ -1,14 +1,16 @@
-import 'package:flutter/material.dart';
-import 'package:sparkmate/services/backend.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:sparkmate/screens/main_screen.dart';
 import 'dart:io';
-import 'package:image_picker/image_picker.dart';
-import 'package:firebase_storage/firebase_storage.dart';
-import 'package:sparkmate/services/location_service.dart';
-import 'package:sparkmate/theme/app_colors.dart';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_storage/firebase_storage.dart';
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:sparkmate/screens/main_screen.dart';
+import 'package:sparkmate/theme/app_colors.dart';
+import 'package:sparkmate/theme/app_type.dart';
+
+/// Step-by-step profile setup shown after signup.
+/// Location is not asked here; the home screen asks for it once you're in.
 class ProfileSetupScreen extends StatefulWidget {
   const ProfileSetupScreen({super.key});
 
@@ -24,11 +26,13 @@ enum SetupStep {
   lookingFor,
   lifestyle,
   personality,
-  location,
   photo,
 }
 
 class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
+  static const _maxPersonality = 4;
+  static const _maxBio = 150;
+
   int currentStep = 0;
   List<SetupStep> activeSteps = SetupStep.values.toList();
   bool isLoadingInitial = true;
@@ -45,9 +49,6 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
   List<String> selectedInterests = [];
   File? imageFile;
   bool isLoading = false;
-  String? locationCity;
-  double? latitude;
-  double? longitude;
 
   int get totalSteps => activeSteps.length;
 
@@ -57,67 +58,54 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
     _preloadFromSignup();
   }
 
-  /// Reads name & dob saved during signup.
-  /// If already present, skips those steps so they are never asked twice.
+  @override
+  void dispose() {
+    nameController.dispose();
+    bioController.dispose();
+    super.dispose();
+  }
+
+  /// Reads the name (and a birth date, for older accounts) saved earlier.
+  /// Anything already present is skipped so it is never asked twice.
   Future<void> _preloadFromSignup() async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) {
-      if (mounted) {
-        setState(() {
-          activeSteps = SetupStep.values.toList();
-          isLoadingInitial = false;
-        });
-      }
+      if (mounted) setState(() => isLoadingInitial = false);
       return;
     }
 
     try {
-      final doc = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(uid)
-          .get();
-      final privateDoc = await doc.reference
-          .collection('private')
-          .doc('info')
-          .get();
+      final doc = await FirebaseFirestore.instance.collection('users').doc(uid).get();
+      final privateDoc = await doc.reference.collection('private').doc('info').get();
       // Legacy profiles kept dob on the public doc; new ones keep it private.
-      final data = <String, dynamic>{
-        ...?doc.data(),
-        ...?privateDoc.data(),
-      };
+      final data = <String, dynamic>{...?doc.data(), ...?privateDoc.data()};
 
       bool hasName = false;
       bool hasBirthday = false;
 
-      if (data.isNotEmpty) {
-        final fullName = (data['fullName'] ?? data['name']) as String?;
-        final dob = (data['dob'] ?? data['birthday']) as String?;
-
-        if (fullName != null && fullName.trim().isNotEmpty) {
-          nameController.text = fullName.trim();
-          hasName = true;
-        }
-
-        if (dob != null && dob.trim().isNotEmpty) {
-          try {
-            birthday = DateTime.parse(dob.trim());
-            hasBirthday = true;
-          } catch (_) {}
-        }
+      final fullName = (data['fullName'] ?? data['name']) as String?;
+      final dob = (data['dob'] ?? data['birthday']) as String?;
+      if (fullName != null && fullName.trim().isNotEmpty) {
+        nameController.text = fullName.trim();
+        hasName = true;
+      }
+      if (dob != null && dob.trim().isNotEmpty) {
+        try {
+          birthday = DateTime.parse(dob.trim());
+          hasBirthday = true;
+        } catch (_) {}
       }
 
-      final steps = <SetupStep>[];
-      if (!hasName) steps.add(SetupStep.name);
-      if (!hasBirthday) steps.add(SetupStep.birthday);
-      steps.addAll([
+      final steps = <SetupStep>[
+        if (!hasName) SetupStep.name,
+        if (!hasBirthday) SetupStep.birthday,
         SetupStep.gender,
         SetupStep.interestedIn,
         SetupStep.lookingFor,
         SetupStep.lifestyle,
         SetupStep.personality,
-        SetupStep.location,
         SetupStep.photo,
-      ]);
+      ];
 
       if (mounted) {
         setState(() {
@@ -126,18 +114,12 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
           isLoadingInitial = false;
         });
       }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          activeSteps = SetupStep.values.toList();
-          isLoadingInitial = false;
-        });
-      }
+    } catch (_) {
+      if (mounted) setState(() => isLoadingInitial = false);
     }
   }
 
-
-  final lifestyleOptions = [
+  final lifestyleOptions = const [
     {"emoji": "🍷", "label": "Drinks occasionally"},
     {"emoji": "🚭", "label": "Non-smoker"},
     {"emoji": "🏋️", "label": "Works out"},
@@ -148,7 +130,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
     {"emoji": "☀️", "label": "Early bird"},
   ];
 
-  final personalityOptions = [
+  final personalityOptions = const [
     {"emoji": "😂", "label": "Funny"},
     {"emoji": "🧠", "label": "Intellectual"},
     {"emoji": "🎨", "label": "Creative"},
@@ -159,7 +141,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
     {"emoji": "🍳", "label": "Homebody"},
   ];
 
-  final lookingForOptions = [
+  final lookingForOptions = const [
     {"emoji": "💍", "label": "Something serious"},
     {"emoji": "😍", "label": "Long-term, open to short"},
     {"emoji": "🥂", "label": "Short-term, open to long"},
@@ -179,9 +161,13 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
     return a;
   }
 
+  SetupStep? get _step =>
+      currentStep < activeSteps.length ? activeSteps[currentStep] : null;
+
   bool canProceed() {
-    if (currentStep >= activeSteps.length) return false;
-    switch (activeSteps[currentStep]) {
+    switch (_step) {
+      case null:
+        return false;
       case SetupStep.name:
         return nameController.text.trim().isNotEmpty;
       case SetupStep.birthday:
@@ -196,8 +182,6 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
         return true;
       case SetupStep.personality:
         return selectedPersonality.isNotEmpty;
-      case SetupStep.location:
-        return locationCity != null;
       case SetupStep.photo:
         return imageFile != null;
     }
@@ -205,8 +189,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
 
   Future<void> pickImage() async {
     try {
-      final picker = ImagePicker();
-      final picked = await picker.pickImage(
+      final picked = await ImagePicker().pickImage(
         source: ImageSource.gallery,
         imageQuality: 75,
         maxWidth: 1080,
@@ -214,22 +197,14 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
       );
       if (picked == null) return;
       setState(() => imageFile = File(picked.path));
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: const Text(
-              'Could not open gallery. Please allow photo access in Settings.',
-            ),
-            backgroundColor: Colors.red,
-            action: SnackBarAction(
-              label: 'OK',
-              textColor: Colors.white,
-              onPressed: () {},
-            ),
-          ),
-        );
-      }
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not open gallery. Please allow photo access in Settings.'),
+          backgroundColor: AppColors.error,
+        ),
+      );
     }
   }
 
@@ -239,54 +214,41 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
       final user = FirebaseAuth.instance.currentUser!;
       String? photoUrl;
 
-      // Upload photo to user_photos/{uid}/profile.jpg (allowed by Storage security rules)
+      // Upload photo to user_photos/{uid}/profile.jpg (allowed by Storage rules).
       if (imageFile != null) {
         final ref = FirebaseStorage.instance
             .ref()
             .child("user_photos")
             .child(user.uid)
             .child("profile.jpg");
-
-        final uploadTask = await ref.putFile(
-          imageFile!,
-          SettableMetadata(contentType: 'image/jpeg'),
-        );
-
-        if (uploadTask.state == TaskState.success) {
-          photoUrl = await ref.getDownloadURL();
-        } else {
+        final uploadTask =
+            await ref.putFile(imageFile!, SettableMetadata(contentType: 'image/jpeg'));
+        if (uploadTask.state != TaskState.success) {
           throw Exception("Photo upload failed. Please try again.");
         }
+        photoUrl = await ref.getDownloadURL();
       }
 
+      final userRef = FirebaseFirestore.instance.collection("users").doc(user.uid);
+
       // Birth date is private; only the computed age goes on the profile.
-      await FirebaseFirestore.instance
-          .collection("users")
-          .doc(user.uid)
+      await userRef
           .collection("private")
           .doc("info")
           .set({"dob": birthday?.toIso8601String()}, SetOptions(merge: true));
 
-      // Use set with merge — works even if document is new or missing fields
-      await FirebaseFirestore.instance
-          .collection("users")
-          .doc(user.uid)
-          .set({
+      await userRef.set({
         "name": nameController.text.trim(),
-        "fullName": nameController.text.trim(), // keep both fields in sync
+        "fullName": nameController.text.trim(),
         "age": age,
         "gender": selectedGender,
         "bio": bioController.text.trim(),
         "interests": selectedInterests,
         "lifestyle": selectedLifestyle,
         "personality": selectedPersonality,
-        "location": locationCity ?? "",
-        "latitude": Backend.coarse(latitude),
-        "longitude": Backend.coarse(longitude),
+        "lookingFor": selectedLookingFor,
         "createdAt": FieldValue.serverTimestamp(),
-        "filters": {
-          "interestedIn": selectedInterestedIn,
-        },
+        "filters": {"interestedIn": selectedInterestedIn},
         "profileCompleted": true,
         if (photoUrl != null) ...{
           "photoUrl": photoUrl,
@@ -302,19 +264,16 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
         );
       }
     } catch (e) {
+      if (!mounted) return;
       setState(() => isLoading = false);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text("Error: $e"),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text("Error: $e"), backgroundColor: AppColors.error),
+      );
     }
   }
 
   void nextStep() {
+    FocusScope.of(context).unfocus();
     if (currentStep < totalSteps - 1) {
       setState(() => currentStep++);
     } else {
@@ -323,150 +282,192 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
   }
 
   void prevStep() {
-    if (currentStep > 0) {
-      setState(() => currentStep--);
-    }
+    FocusScope.of(context).unfocus();
+    if (currentStep > 0) setState(() => currentStep--);
   }
 
-  bool get _canSkip {
-    if (currentStep >= activeSteps.length) return false;
-    final step = activeSteps[currentStep];
-    return step == SetupStep.lifestyle || step == SetupStep.photo;
-  }
+  bool get _canSkip => _step == SetupStep.lifestyle || _step == SetupStep.photo;
 
+  // ─────────────────────────────── Shell ───────────────────────────────
   @override
   Widget build(BuildContext context) {
     if (isLoadingInitial) {
       return Scaffold(
         backgroundColor: AppColors.background(context),
-        body: const Center(
-          child: CircularProgressIndicator(color: AppColors.primary),
-        ),
+        body: Center(child: CircularProgressIndicator(color: AppColors.themePrimary(context))),
       );
     }
 
-    return Scaffold(
-      backgroundColor: AppColors.background(context),
-      body: SafeArea(
-        child: Column(
-          children: [
-            _buildProgressBar(),
-            Padding(
-              padding: const EdgeInsets.symmetric(
-                  horizontal: 16, vertical: 8),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  if (currentStep > 0)
-                    GestureDetector(
-                      onTap: prevStep,
-                      child: Icon(Icons.arrow_back,
-                          color: AppColors.textPrimary(context), size: 26),
-                    )
-                  else
-                    const SizedBox(width: 26),
-                  if (_canSkip)
-                    TextButton(
-                      onPressed: nextStep,
-                      child: const Text(
-                        "Skip",
-                        style: TextStyle(
-                            color: Colors.grey, fontSize: 16),
-                      ),
-                    )
-                  else
-                    const SizedBox(width: 40),
-                ],
-              ),
-            ),
-            Expanded(
-              child: SingleChildScrollView(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 24),
-                child: _buildCurrentStep(),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(24),
-              child: GestureDetector(
-                onTap: canProceed() ? nextStep : null,
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  width: double.infinity,
-                  height: 56,
-                  decoration: BoxDecoration(
-                    gradient: canProceed()
-                        ? const LinearGradient(
-                            colors: [
-                              AppColors.primary,
-                              AppColors.primaryDark,
-                            ],
-                          )
-                        : null,
-                    color: canProceed()
-                        ? null
-                        : Colors.grey.shade200,
-                    borderRadius: BorderRadius.circular(30),
+    return PopScope(
+      canPop: currentStep == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) prevStep();
+      },
+      child: Scaffold(
+        backgroundColor: AppColors.background(context),
+        body: SafeArea(
+          child: Column(
+            children: [
+              _buildTopBar(),
+              Expanded(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 260),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  transitionBuilder: (child, anim) => FadeTransition(
+                    opacity: anim,
+                    child: SlideTransition(
+                      position: Tween(begin: const Offset(0.04, 0), end: Offset.zero).animate(anim),
+                      child: child,
+                    ),
                   ),
-                  child: Center(
-                    child: isLoading
-                        ? const CircularProgressIndicator(
-                            color: Colors.white)
-                        : Text(
-                            currentStep == totalSteps - 1
-                                ? "Let's Go! 🔥"
-                                : "Next →",
-                            style: TextStyle(
-                              color: canProceed()
-                                  ? Colors.white
-                                  : Colors.grey,
-                              fontSize: 17,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
+                  child: SingleChildScrollView(
+                    key: ValueKey(currentStep),
+                    padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
+                    child: _buildCurrentStep(),
                   ),
                 ),
               ),
-            ),
-          ],
+              _buildBottomButton(),
+            ],
+          ),
         ),
       ),
     );
   }
 
-
-  Widget _buildProgressBar() {
-    return SizedBox(
-      height: 4,
-      child: Row(
-        children: List.generate(totalSteps, (index) {
-          return Expanded(
-            child: Container(
-              margin: const EdgeInsets.symmetric(horizontal: 1),
-              decoration: BoxDecoration(
-                gradient: index <= currentStep
-                    ? const LinearGradient(
-                        colors: [
-                          AppColors.primary,
-                          AppColors.primaryDark,
-                        ],
-                      )
-                    : null,
-                color: index <= currentStep
-                    ? null
-                    : Colors.grey.shade200,
-                borderRadius: BorderRadius.circular(2),
-              ),
+  Widget _buildTopBar() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+      child: Column(
+        children: [
+          SizedBox(
+            height: 44,
+            child: Row(
+              children: [
+                if (currentStep > 0)
+                  _roundButton(Icons.arrow_back_rounded, "Back", prevStep)
+                else
+                  const SizedBox(width: 44),
+                Expanded(
+                  child: Center(
+                    child: Text(
+                      "STEP ${currentStep + 1} OF $totalSteps",
+                      style: AppType.eyebrow(context),
+                    ),
+                  ),
+                ),
+                SizedBox(
+                  width: 56,
+                  child: _canSkip
+                      ? TextButton(
+                          onPressed: isLoading ? null : nextStep,
+                          style: TextButton.styleFrom(
+                            padding: EdgeInsets.zero,
+                            foregroundColor: AppColors.textSecondary(context),
+                          ),
+                          child: Text("Skip",
+                              style: AppType.sans(context,
+                                  size: 14,
+                                  weight: FontWeight.w600,
+                                  color: AppColors.textSecondary(context))),
+                        )
+                      : null,
+                ),
+              ],
             ),
-          );
-        }),
+          ),
+          const SizedBox(height: 10),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              children: List.generate(totalSteps, (i) {
+                final done = i <= currentStep;
+                return Expanded(
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 250),
+                    height: 4,
+                    margin: const EdgeInsets.symmetric(horizontal: 2),
+                    decoration: BoxDecoration(
+                      color: done ? AppColors.themePrimary(context) : AppColors.divider(context),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                );
+              }),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _roundButton(IconData icon, String tooltip, VoidCallback onTap) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: AppColors.surface(context),
+        shape: CircleBorder(side: BorderSide(color: AppColors.divider(context))),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onTap,
+          child: SizedBox(
+            width: 44,
+            height: 44,
+            child: Icon(icon, size: 20, color: AppColors.textPrimary(context)),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBottomButton() {
+    final enabled = canProceed() && !isLoading;
+    final isLast = currentStep == totalSteps - 1;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 8, 24, 20),
+      child: SizedBox(
+        width: double.infinity,
+        height: 56,
+        child: ElevatedButton(
+          onPressed: enabled ? nextStep : null,
+          style: ElevatedButton.styleFrom(
+            elevation: 0,
+            backgroundColor: AppColors.cta(context),
+            foregroundColor: AppColors.onCta(context),
+            disabledBackgroundColor: AppColors.surfaceAlt(context),
+            disabledForegroundColor: AppColors.textTertiary(context),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+          ),
+          child: isLoading
+              ? SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(strokeWidth: 2.4, color: AppColors.onCta(context)),
+                )
+              : Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(isLast ? "Finish profile" : "Continue",
+                        style: AppType.sans(context,
+                            size: 16,
+                            weight: FontWeight.w700,
+                            color: enabled
+                                ? AppColors.onCta(context)
+                                : AppColors.textTertiary(context))),
+                    const SizedBox(width: 8),
+                    Icon(isLast ? Icons.check_rounded : Icons.arrow_forward_rounded, size: 19),
+                  ],
+                ),
+        ),
       ),
     );
   }
 
   Widget _buildCurrentStep() {
-    if (currentStep >= activeSteps.length) return const SizedBox();
-    switch (activeSteps[currentStep]) {
+    switch (_step) {
+      case null:
+        return const SizedBox();
       case SetupStep.name:
         return _buildNameStep();
       case SetupStep.birthday:
@@ -481,140 +482,276 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
         return _buildLifestyleStep();
       case SetupStep.personality:
         return _buildPersonalityStep();
-      case SetupStep.location:
-        return _buildLocationStep();
       case SetupStep.photo:
         return _buildPhotoStep();
     }
   }
 
+  // ─────────────────────────────── Shared pieces ───────────────────────────────
 
-  Widget _buildNameStep() {
+  /// Serif headline with an italic coral accent, plus a short subtitle.
+  Widget _heading(String lead, String accent, String subtitle) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SizedBox(height: 32),
-        const Text(
-          "What's your\nfirst name?",
-          style: TextStyle(
-              fontSize: 32, fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 8),
-        const Text(
-          "This is how you'll appear on SparkMate.",
-          style: TextStyle(color: Colors.grey, fontSize: 15),
-        ),
-        const SizedBox(height: 40),
-        TextField(
-          controller: nameController,
-          autofocus: true,
-          onChanged: (_) => setState(() {}),
-          style: const TextStyle(fontSize: 22),
-          decoration: const InputDecoration(
-            hintText: "Your name",
-            border: InputBorder.none,
-            enabledBorder: UnderlineInputBorder(
-              borderSide: BorderSide(color: Colors.grey),
+        const SizedBox(height: 20),
+        Text.rich(
+          TextSpan(children: [
+            TextSpan(text: lead, style: AppType.serif(context, size: 36, height: 1.1)),
+            TextSpan(
+              text: accent,
+              style: AppType.serif(context,
+                  size: 36, italic: true, height: 1.1, color: AppColors.themePrimary(context)),
             ),
-            focusedBorder: UnderlineInputBorder(
-              borderSide: BorderSide(
-                  color: AppColors.primary, width: 2),
-            ),
-          ),
+          ]),
         ),
-        const SizedBox(height: 16),
-        const Text(
-          "Use your real name — authenticity attracts authenticity ✨",
-          style: TextStyle(color: Colors.grey, fontSize: 13),
-        ),
+        const SizedBox(height: 10),
+        Text(subtitle,
+            style: AppType.sans(context, size: 15, height: 1.4, color: AppColors.textSecondary(context))),
+        const SizedBox(height: 28),
       ],
     );
   }
 
-  Widget _buildBirthdayStep() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const SizedBox(height: 32),
-        const Text(
-          "Your birthday? 🎂",
-          style: TextStyle(
-              fontSize: 32, fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 8),
-        const Text(
-          "Your profile shows your age, not your birth date.",
-          style: TextStyle(color: Colors.grey, fontSize: 15),
-        ),
-        const SizedBox(height: 40),
-        GestureDetector(
-          onTap: () async {
-            final picked = await showDatePicker(
-              context: context,
-              initialDate: DateTime(2000, 1, 1),
-              firstDate: DateTime(1950),
-              lastDate: DateTime.now()
-                  .subtract(const Duration(days: 365 * 18)),
-              builder: (context, child) {
-                return Theme(
-                  data: Theme.of(context).copyWith(
-                    colorScheme: const ColorScheme.light(
-                      primary: AppColors.primary,
-                    ),
-                  ),
-                  child: child!,
-                );
-              },
-            );
-            if (picked != null) {
-              setState(() => birthday = picked);
-            }
-          },
-          child: Container(
-            padding: const EdgeInsets.symmetric(
-                horizontal: 20, vertical: 18),
-            decoration: BoxDecoration(
-              color: AppColors.surfaceAlt(context),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: birthday != null
-                    ? AppColors.primary
-                    : AppColors.divider(context),
-              ),
-            ),
+  Widget _emojiBadge(String emoji, bool selected, {double size = 40}) {
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 200),
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: selected ? AppColors.surface(context) : AppColors.background(context),
+      ),
+      child: Text(emoji, style: TextStyle(fontSize: size * 0.48)),
+    );
+  }
+
+  BoxDecoration _optionDecoration(bool selected, {double radius = 18}) {
+    return BoxDecoration(
+      color: selected ? AppColors.themePrimaryLight(context) : AppColors.surface(context),
+      borderRadius: BorderRadius.circular(radius),
+      border: Border.all(
+        color: selected ? AppColors.themePrimary(context) : AppColors.divider(context),
+        width: selected ? 1.6 : 1,
+      ),
+    );
+  }
+
+  Widget _buildSelectTile({
+    required String emoji,
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Semantics(
+        selected: selected,
+        button: true,
+        child: GestureDetector(
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: _optionDecoration(selected),
             child: Row(
               children: [
-                const Icon(Icons.cake_outlined,
-                    color: AppColors.primary),
-                const SizedBox(width: 12),
-                Text(
-                  birthday != null
-                      ? "${birthday!.day}/${birthday!.month}/${birthday!.year}  •  Age $age"
-                      : "Select your birthday",
-                  style: TextStyle(
-                    fontSize: 16,
-                    color: birthday != null
-                        ? AppColors.textPrimary(context)
-                        : AppColors.textTertiary(context),
-                  ),
+                _emojiBadge(emoji, selected),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Text(label,
+                      style: AppType.sans(context,
+                          size: 16,
+                          weight: selected ? FontWeight.w600 : FontWeight.w500,
+                          color: selected
+                              ? AppColors.themePrimary(context)
+                              : AppColors.textPrimary(context))),
+                ),
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 180),
+                  child: selected
+                      ? Icon(Icons.check_circle_rounded,
+                          key: const ValueKey(true), color: AppColors.themePrimary(context), size: 22)
+                      : Icon(Icons.circle_outlined,
+                          key: const ValueKey(false), color: AppColors.divider(context), size: 22),
                 ),
               ],
             ),
           ),
         ),
-        if (birthday != null && age < 18) ...[
-          const SizedBox(height: 12),
-          const Text(
-            "You must be 18 or older to use SparkMate",
-            style: TextStyle(color: Colors.red, fontSize: 13),
+      ),
+    );
+  }
+
+  Widget _buildChipOption(String emoji, String label, bool selected, VoidCallback onTap) {
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: _optionDecoration(selected, radius: 999),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(emoji, style: const TextStyle(fontSize: 16)),
+              const SizedBox(width: 8),
+              Text(label,
+                  style: AppType.sans(context,
+                      size: 14,
+                      weight: selected ? FontWeight.w600 : FontWeight.w500,
+                      color: selected ? AppColors.themePrimary(context) : AppColors.textPrimary(context))),
+              if (selected) ...[
+                const SizedBox(width: 6),
+                Icon(Icons.check_rounded, size: 16, color: AppColors.themePrimary(context)),
+              ],
+            ],
           ),
-        ],
+        ),
+      ),
+    );
+  }
+
+  Widget _hint(IconData icon, String text) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, size: 16, color: AppColors.textTertiary(context)),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(text,
+              style: AppType.sans(context, size: 13, height: 1.4, color: AppColors.textTertiary(context))),
+        ),
+      ],
+    );
+  }
+
+  InputDecoration _fieldDecoration(String hint) {
+    OutlineInputBorder border(Color c, [double w = 1]) => OutlineInputBorder(
+          borderRadius: BorderRadius.circular(18),
+          borderSide: BorderSide(color: c, width: w),
+        );
+    return InputDecoration(
+      hintText: hint,
+      hintStyle: AppType.sans(context, size: 15, color: AppColors.textTertiary(context)),
+      filled: true,
+      fillColor: AppColors.inputFill(context),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+      border: border(AppColors.inputBorder(context)),
+      enabledBorder: border(AppColors.inputBorder(context)),
+      focusedBorder: border(AppColors.themePrimary(context), 1.6),
+    );
+  }
+
+  // ─────────────────────────────── Steps ───────────────────────────────
+
+  Widget _buildNameStep() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _heading("What's your ", "first name?", "This is how you'll appear on SparkMate."),
+        TextField(
+          controller: nameController,
+          autofocus: true,
+          textCapitalization: TextCapitalization.words,
+          textInputAction: TextInputAction.next,
+          onChanged: (_) => setState(() {}),
+          onSubmitted: (_) {
+            if (canProceed()) nextStep();
+          },
+          style: AppType.serif(context, size: 24),
+          decoration: _fieldDecoration("Your name"),
+        ),
+        const SizedBox(height: 14),
+        _hint(Icons.auto_awesome_outlined, "Use your real name — authenticity attracts authenticity."),
+      ],
+    );
+  }
+
+  Future<void> _pickBirthday() async {
+    final now = DateTime.now();
+    final latest = DateTime(now.year - 18, now.month, now.day);
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: birthday ?? DateTime(now.year - 22, now.month, now.day),
+      firstDate: DateTime(now.year - 100),
+      lastDate: latest,
+      helpText: "Your birthday",
+      builder: (context, child) => Theme(
+        data: Theme.of(context).copyWith(
+          colorScheme: Theme.of(context).colorScheme.copyWith(
+                primary: AppColors.themePrimary(context),
+                onPrimary: Colors.white,
+                surface: AppColors.surface(context),
+                onSurface: AppColors.textPrimary(context),
+              ),
+        ),
+        child: child!,
+      ),
+    );
+    if (picked != null) setState(() => birthday = picked);
+  }
+
+  Widget _buildBirthdayStep() {
+    const months = [
+      "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+      "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    final has = birthday != null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _heading("When's your ", "birthday?", "Your profile shows your age, never your birth date."),
+        GestureDetector(
+          onTap: _pickBirthday,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            padding: const EdgeInsets.all(18),
+            decoration: _optionDecoration(has),
+            child: Row(
+              children: [
+                Icon(Icons.cake_outlined,
+                    color: has ? AppColors.themePrimary(context) : AppColors.textTertiary(context)),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: has
+                      ? Text("${birthday!.day} ${months[birthday!.month - 1]} ${birthday!.year}",
+                          style: AppType.serif(context, size: 22))
+                      : Text("Select your birthday",
+                          style: AppType.sans(context, size: 16, color: AppColors.textTertiary(context))),
+                ),
+                if (has)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: AppColors.surface(context),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text("Age $age",
+                        style: AppType.sans(context,
+                            size: 13, weight: FontWeight.w700, color: AppColors.themePrimary(context))),
+                  )
+                else
+                  Icon(Icons.chevron_right_rounded, color: AppColors.textTertiary(context)),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+        if (has && age < 18)
+          Text("You must be 18 or older to use SparkMate",
+              style: AppType.sans(context, size: 13, color: AppColors.error))
+        else
+          _hint(Icons.lock_outline_rounded, "SparkMate is for adults 18+. Your birth date stays private."),
       ],
     );
   }
 
   Widget _buildGenderStep() {
-    final genders = [
+    const genders = [
       {"emoji": "👨", "label": "Man"},
       {"emoji": "👩", "label": "Woman"},
       {"emoji": "🧑", "label": "Non-binary"},
@@ -623,31 +760,19 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SizedBox(height: 32),
-        const Text(
-          "How do you\nidentify?",
-          style: TextStyle(
-              fontSize: 32, fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 8),
-        const Text(
-          "Select what feels right for you.",
-          style: TextStyle(color: Colors.grey, fontSize: 15),
-        ),
-        const SizedBox(height: 32),
+        _heading("How do you ", "identify?", "Select what feels right for you."),
         ...genders.map((g) => _buildSelectTile(
               emoji: g["emoji"]!,
               label: g["label"]!,
               selected: selectedGender == g["label"],
-              onTap: () =>
-                  setState(() => selectedGender = g["label"]!),
+              onTap: () => setState(() => selectedGender = g["label"]!),
             )),
       ],
     );
   }
 
   Widget _buildInterestedInStep() {
-    final options = [
+    const options = [
       {"emoji": "👨", "label": "Men"},
       {"emoji": "👩", "label": "Women"},
       {"emoji": "🧑", "label": "Non-binary people"},
@@ -656,24 +781,12 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SizedBox(height: 32),
-        const Text(
-          "Who do you\nwant to meet?",
-          style: TextStyle(
-              fontSize: 32, fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 8),
-        const Text(
-          "This helps us find the right people for you.",
-          style: TextStyle(color: Colors.grey, fontSize: 15),
-        ),
-        const SizedBox(height: 32),
+        _heading("Who do you ", "want to meet?", "This helps us find the right people for you."),
         ...options.map((o) => _buildSelectTile(
               emoji: o["emoji"]!,
               label: o["label"]!,
               selected: selectedInterestedIn == o["label"],
-              onTap: () => setState(
-                  () => selectedInterestedIn = o["label"]!),
+              onTap: () => setState(() => selectedInterestedIn = o["label"]!),
             )),
       ],
     );
@@ -683,62 +796,55 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SizedBox(height: 32),
-        const Text(
-          "What are you\nlooking for?",
-          style: TextStyle(
-              fontSize: 32, fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 8),
-        const Text(
-          "No wrong answers — be honest with yourself.",
-          style: TextStyle(color: Colors.grey, fontSize: 15),
-        ),
-        const SizedBox(height: 24),
+        _heading("What are you ", "looking for?", "No wrong answers — be honest with yourself."),
         GridView.count(
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
           crossAxisCount: 2,
           crossAxisSpacing: 12,
           mainAxisSpacing: 12,
-          childAspectRatio: 1.4,
+          childAspectRatio: 1.15,
           children: lookingForOptions.map((o) {
             final selected = selectedLookingFor == o["label"];
-            return GestureDetector(
-              onTap: () => setState(
-                  () => selectedLookingFor = o["label"]!),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                decoration: BoxDecoration(
-                  color: selected
-                      ? AppColors.primaryLight
-                      : Colors.grey.shade100,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: selected
-                        ? AppColors.primary
-                        : AppColors.divider(context),
-                    width: selected ? 2 : 1,
-                  ),
-                ),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(o["emoji"]!,
-                        style: const TextStyle(fontSize: 28)),
-                    const SizedBox(height: 8),
-                    Text(
-                      o["label"]!,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                        color: selected
-                            ? AppColors.themePrimary(context)
-                            : AppColors.textPrimary(context),
+            return Semantics(
+              selected: selected,
+              button: true,
+              child: GestureDetector(
+                onTap: () => setState(() => selectedLookingFor = o["label"]!),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  padding: const EdgeInsets.all(14),
+                  decoration: _optionDecoration(selected, radius: 20),
+                  child: Stack(
+                    children: [
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          _emojiBadge(o["emoji"]!, selected, size: 44),
+                          Text(
+                            o["label"]!,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppType.sans(context,
+                                size: 14,
+                                height: 1.3,
+                                weight: selected ? FontWeight.w600 : FontWeight.w500,
+                                color: selected
+                                    ? AppColors.themePrimary(context)
+                                    : AppColors.textPrimary(context)),
+                          ),
+                        ],
                       ),
-                    ),
-                  ],
+                      if (selected)
+                        Positioned(
+                          top: 0,
+                          right: 0,
+                          child: Icon(Icons.check_circle_rounded,
+                              size: 20, color: AppColors.themePrimary(context)),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             );
@@ -752,37 +858,17 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SizedBox(height: 32),
-        const Text(
-          "Your lifestyle ✨",
-          style: TextStyle(
-              fontSize: 32, fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 8),
-        const Text(
-          "Select all that describe you.",
-          style: TextStyle(color: Colors.grey, fontSize: 15),
-        ),
-        const SizedBox(height: 24),
+        _heading("Your ", "lifestyle", "Select all that describe you. You can change these later."),
         Wrap(
-          spacing: 10,
+          spacing: 8,
           runSpacing: 10,
           children: lifestyleOptions.map((o) {
-            final selected =
-                selectedLifestyle.contains(o["label"]);
-            return GestureDetector(
-              onTap: () {
-                setState(() {
-                  if (selected) {
-                    selectedLifestyle.remove(o["label"]);
-                  } else {
-                    selectedLifestyle.add(o["label"]!);
-                  }
-                });
-              },
-              child: _buildChipOption(
-                  context, o["emoji"]!, o["label"]!, selected),
-            );
+            final selected = selectedLifestyle.contains(o["label"]);
+            return _buildChipOption(o["emoji"]!, o["label"]!, selected, () {
+              setState(() {
+                selected ? selectedLifestyle.remove(o["label"]) : selectedLifestyle.add(o["label"]!);
+              });
+            });
           }).toList(),
         ),
       ],
@@ -790,305 +876,144 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
   }
 
   Widget _buildPersonalityStep() {
+    final count = selectedPersonality.length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SizedBox(height: 32),
-        const Text(
-          "Your personality 🧬",
-          style: TextStyle(
-              fontSize: 32, fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 8),
-        const Text(
-          "Pick up to 4 that describe you best.",
-          style: TextStyle(color: Colors.grey, fontSize: 15),
-        ),
-        const SizedBox(height: 24),
+        _heading("Your ", "personality", "Pick up to $_maxPersonality that describe you best."),
         Wrap(
-          spacing: 10,
+          spacing: 8,
           runSpacing: 10,
           children: personalityOptions.map((o) {
-            final selected =
-                selectedPersonality.contains(o["label"]);
-            return GestureDetector(
-              onTap: () {
-                setState(() {
-                  if (selected) {
-                    selectedPersonality.remove(o["label"]);
-                  } else if (selectedPersonality.length < 4) {
-                    selectedPersonality.add(o["label"]!);
-                  }
-                });
-              },
-              child: _buildChipOption(
-                  context, o["emoji"]!, o["label"]!, selected),
-            );
+            final selected = selectedPersonality.contains(o["label"]);
+            return _buildChipOption(o["emoji"]!, o["label"]!, selected, () {
+              setState(() {
+                if (selected) {
+                  selectedPersonality.remove(o["label"]);
+                } else if (count < _maxPersonality) {
+                  selectedPersonality.add(o["label"]!);
+                } else {
+                  ScaffoldMessenger.of(context)
+                    ..hideCurrentSnackBar()
+                    ..showSnackBar(const SnackBar(
+                        content: Text("You can pick up to 4 — tap one to swap it out.")));
+                }
+              });
+            });
           }).toList(),
         ),
-        const SizedBox(height: 24),
-        const Text(
-          "Add a short bio (optional)",
-          style: TextStyle(
-              fontWeight: FontWeight.bold, fontSize: 16),
+        const SizedBox(height: 10),
+        Text("$count of $_maxPersonality selected",
+            style: AppType.sans(context,
+                size: 12,
+                weight: FontWeight.w600,
+                color: count > 0 ? AppColors.themePrimary(context) : AppColors.textTertiary(context))),
+        const SizedBox(height: 28),
+        Row(
+          children: [
+            Text("SHORT BIO", style: AppType.eyebrow(context)),
+            const SizedBox(width: 8),
+            Text("Optional", style: AppType.sans(context, size: 12, color: AppColors.textTertiary(context))),
+          ],
         ),
         const SizedBox(height: 10),
         TextField(
           controller: bioController,
-          maxLines: 3,
-          maxLength: 150,
-          decoration: InputDecoration(
-            hintText: "Tell people something fun about you...",
-            border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12)),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: const BorderSide(
-                  color: AppColors.primary, width: 2),
-            ),
+          minLines: 3,
+          maxLines: 5,
+          maxLength: _maxBio,
+          textCapitalization: TextCapitalization.sentences,
+          style: AppType.sans(context, size: 15, height: 1.4),
+          decoration: _fieldDecoration("Tell people something fun about you…").copyWith(
+            counterStyle: AppType.sans(context, size: 12, color: AppColors.textTertiary(context)),
           ),
         ),
-      ],
-    );
-  }
-
-  Widget _buildLocationStep() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          "Where are you?",
-          style: TextStyle(fontSize: 32, fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 8),
-        const Text(
-          "We use your location to find potential matches nearby.",
-          style: TextStyle(fontSize: 16, color: Colors.grey),
-        ),
-        const SizedBox(height: 40),
-        Center(
-          child: Container(
-            padding: const EdgeInsets.all(30),
-            decoration: const BoxDecoration(
-              color: AppColors.primaryLight,
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(Icons.location_on, size: 80, color: AppColors.primary),
-          ),
-        ),
-        const SizedBox(height: 40),
-        if (locationCity != null)
-          Center(
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const Icon(Icons.check_circle, color: Colors.green),
-                const SizedBox(width: 8),
-                Text(
-                  locationCity!,
-                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                ),
-              ],
-            ),
-          )
-        else
-          Center(
-            child: ElevatedButton.icon(
-              onPressed: () async {
-                setState(() => isLoading = true);
-                final position = await LocationService.getCurrentPosition();
-                if (position != null) {
-                  final city = await LocationService.getCityName(position);
-                  if (mounted) {
-                    setState(() {
-                      locationCity = city ?? "Unknown Location";
-                      latitude = position.latitude;
-                      longitude = position.longitude;
-                      isLoading = false;
-                    });
-                  }
-                } else {
-                  if (mounted) {
-                    setState(() => isLoading = false);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text("Could not get location. Please enable GPS and allow permissions.")),
-                    );
-                  }
-                }
-              },
-              icon: const Icon(Icons.my_location),
-              label: const Text("Allow Location"),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 15),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
-              ),
-            ),
-          ),
       ],
     );
   }
 
   Widget _buildPhotoStep() {
+    final has = imageFile != null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SizedBox(height: 32),
-        const Text(
-          "Add your photo 📸",
-          style: TextStyle(
-              fontSize: 32, fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 8),
-        const Text(
-          "Profiles with photos get 10x more matches!",
-          style: TextStyle(color: Colors.grey, fontSize: 15),
-        ),
-        const SizedBox(height: 40),
+        _heading("Add your ", "best photo", "Profiles with a clear photo of your face get far more matches."),
         Center(
           child: GestureDetector(
             onTap: pickImage,
-            child: Container(
-              width: 200,
-              height: 260,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              width: 220,
+              height: 290,
               decoration: BoxDecoration(
-                color: AppColors.surfaceAlt(context),
-                borderRadius: BorderRadius.circular(20),
+                color: AppColors.surface(context),
+                borderRadius: BorderRadius.circular(24),
                 border: Border.all(
-                  color: imageFile != null
-                      ? AppColors.primary
-                      : AppColors.divider(context),
-                  width: 2,
+                  color: has ? AppColors.themePrimary(context) : AppColors.divider(context),
+                  width: has ? 1.6 : 1,
                 ),
               ),
-              child: imageFile != null
-                  ? ClipRRect(
-                      borderRadius: BorderRadius.circular(18),
-                      child: Image.file(imageFile!,
-                          fit: BoxFit.cover),
+              child: has
+                  ? Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(22),
+                          child: Image.file(imageFile!, fit: BoxFit.cover),
+                        ),
+                        Positioned(
+                          right: 10,
+                          bottom: 10,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.55),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.edit_outlined, size: 14, color: Colors.white),
+                                const SizedBox(width: 5),
+                                Text("Change",
+                                    style: AppType.sans(context,
+                                        size: 12, weight: FontWeight.w600, color: Colors.white)),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
                     )
                   : Column(
-                      mainAxisAlignment:
-                          MainAxisAlignment.center,
+                      mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Container(
-                          width: 60,
-                          height: 60,
-                          decoration: const BoxDecoration(
-                            color: AppColors.primary,
+                          width: 64,
+                          height: 64,
+                          decoration: BoxDecoration(
+                            color: AppColors.themePrimaryLight(context),
                             shape: BoxShape.circle,
                           ),
-                          child: const Icon(Icons.add,
-                              color: Colors.white, size: 32),
+                          child: Icon(Icons.add_a_photo_outlined,
+                              color: AppColors.themePrimary(context), size: 28),
                         ),
                         const SizedBox(height: 16),
-                        const Text(
-                          "Tap to add photo",
-                          style: TextStyle(
-                              color: Colors.grey, fontSize: 15),
-                        ),
+                        Text("Tap to add a photo", style: AppType.sans(context, size: 15, weight: FontWeight.w600)),
+                        const SizedBox(height: 4),
+                        Text("From your gallery",
+                            style: AppType.sans(context, size: 13, color: AppColors.textTertiary(context))),
                       ],
                     ),
             ),
           ),
         ),
         const SizedBox(height: 20),
-        const Center(
-          child: Text(
-            "You can add more photos later",
-            style: TextStyle(color: Colors.grey, fontSize: 13),
-          ),
+        Center(
+          child: Text("You can add up to 6 photos later from your profile.",
+              textAlign: TextAlign.center,
+              style: AppType.sans(context, size: 13, color: AppColors.textTertiary(context))),
         ),
       ],
-    );
-  }
-
-  Widget _buildSelectTile({
-    required String emoji,
-    required String label,
-    required bool selected,
-    required VoidCallback onTap,
-  }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        margin: const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.symmetric(
-            horizontal: 20, vertical: 16),
-        decoration: BoxDecoration(
-          color: selected
-              ? AppColors.primaryLight
-              : Colors.grey.shade100,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: selected
-                ? AppColors.primary
-                : AppColors.divider(context),
-            width: selected ? 2 : 1,
-          ),
-        ),
-        child: Row(
-          children: [
-            Text(emoji,
-                style: const TextStyle(fontSize: 22)),
-            const SizedBox(width: 16),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w500,
-                color: selected
-                    ? AppColors.themePrimary(context)
-                    : AppColors.textPrimary(context),
-              ),
-            ),
-            const Spacer(),
-            if (selected)
-              Icon(Icons.check_circle,
-                  color: AppColors.themePrimary(context), size: 22),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildChipOption(
-      BuildContext context, String emoji, String label, bool selected) {
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 200),
-      padding: const EdgeInsets.symmetric(
-          horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(
-        color: selected
-            ? AppColors.themePrimaryLight(context)
-            : AppColors.surfaceAlt(context),
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(
-          color: selected
-              ? AppColors.themePrimary(context)
-              : AppColors.divider(context),
-          width: selected ? 2 : 1,
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(emoji,
-              style: const TextStyle(fontSize: 16)),
-          const SizedBox(width: 6),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w500,
-              color: selected
-                  ? AppColors.themePrimary(context)
-                  : AppColors.textPrimary(context),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }
