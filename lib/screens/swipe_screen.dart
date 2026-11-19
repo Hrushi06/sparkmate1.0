@@ -10,12 +10,8 @@ import 'package:sparkmate/theme/app_colors.dart';
 import 'package:sparkmate/services/swipe_limit_service.dart';
 import 'package:sparkmate/services/location_service.dart';
 import 'package:sparkmate/screens/filter_screen.dart';
-import 'package:sparkmate/screens/search_screen.dart';
-import 'package:sparkmate/screens/nearby_map_screen.dart';
 import 'package:sparkmate/screens/super_like_animation.dart';
 import 'package:sparkmate/widgets/like_heart_animation.dart';
-import 'package:sparkmate/widgets/stories_strip.dart';
-import 'package:sparkmate/screens/profile_screen.dart';
 import 'package:sparkmate/screens/premium_paywall_screen.dart';
 import 'package:sparkmate/utils/compatibility_calculator.dart';
 import 'package:sparkmate/theme/app_type.dart';
@@ -361,13 +357,6 @@ class _SwipeScreenState extends State<SwipeScreen> {
     );
   }
 
-  Future<void> _openMyProfile() async {
-    await Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => const ProfileScreen()),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -384,7 +373,6 @@ class _SwipeScreenState extends State<SwipeScreen> {
                 ),
               )
             else ...[
-              const StoriesStrip(),
               if (remainingSwipes < 10) _buildSwipeCounter(),
               Expanded(
                 child: swipeItems.isEmpty ? _buildEmptyState() : _buildSwipeCards(),
@@ -398,37 +386,10 @@ class _SwipeScreenState extends State<SwipeScreen> {
 
   // ───────────────────────────── Header ─────────────────────────────
   Widget _buildHeader() {
-    final photo = _myData?['photoUrl'] as String?;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 12, 6),
+      padding: const EdgeInsets.fromLTRB(20, 8, 12, 6),
       child: Row(
         children: [
-          Semantics(
-            label: "My profile",
-            button: true,
-            child: GestureDetector(
-              onTap: _openMyProfile,
-              child: Container(
-                width: 42,
-                height: 42,
-                padding: const EdgeInsets.all(2),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(color: AppColors.divider(context), width: 1.5),
-                ),
-                child: ClipOval(
-                  child: (photo != null && photo.isNotEmpty)
-                      ? CachedNetworkImage(
-                          imageUrl: photo,
-                          fit: BoxFit.cover,
-                          errorWidget: (context, url, error) => _avatarFallback(),
-                        )
-                      : _avatarFallback(),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 10),
           Expanded(
             child: Text.rich(
               TextSpan(children: [
@@ -445,32 +406,11 @@ class _SwipeScreenState extends State<SwipeScreen> {
               overflow: TextOverflow.ellipsis,
             ),
           ),
-          _roundIcon(
-            Icons.search_rounded,
-            "Search",
-            () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const SearchScreen()),
-            ),
-          ),
-          _roundIcon(
-            Icons.map_outlined,
-            "People nearby",
-            () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const NearbyMapScreen()),
-            ),
-          ),
           _roundIcon(Icons.tune_rounded, "Filters", _openFilters),
         ],
       ),
     );
   }
-
-  Widget _avatarFallback() => Container(
-        color: AppColors.surfaceAlt(context),
-        child: Icon(Icons.person_rounded, size: 22, color: AppColors.textTertiary(context)),
-      );
 
   Widget _roundIcon(IconData icon, String tooltip, VoidCallback onTap) {
     return Padding(

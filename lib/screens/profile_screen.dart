@@ -4,7 +4,6 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:sparkmate/screens/profile_edit_screen.dart';
-import 'package:sparkmate/screens/boost_screen.dart';
 import 'package:sparkmate/screens/verification_screen.dart';
 import 'package:sparkmate/screens/photo_manager_screen.dart';
 import 'package:sparkmate/screens/settings_screen.dart';
@@ -121,6 +120,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
           children: [
             _buildHero(),
             const SizedBox(height: 16),
+            _buildPhotosCard(),
+            const SizedBox(height: 12),
             if (completionPercent < 100) ...[
               _buildStrengthCard(),
               const SizedBox(height: 12),
@@ -240,24 +241,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ],
         ),
         const SizedBox(height: 16),
-        Row(
-          children: [
-            Expanded(
-              child: ElevatedButton.icon(
-                onPressed: () => _push(const ProfileEditScreen()),
-                icon: const Icon(Icons.edit_outlined, size: 18),
-                label: const Text("Edit profile"),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: () => _push(const PhotoManagerScreen()),
-                icon: const Icon(Icons.photo_library_outlined, size: 18),
-                label: const Text("Photos"),
-              ),
-            ),
-          ],
+        SizedBox(
+          width: double.infinity,
+          child: ElevatedButton.icon(
+            onPressed: () => _push(const ProfileEditScreen()),
+            icon: const Icon(Icons.edit_outlined, size: 18),
+            label: const Text("Edit profile"),
+          ),
         ),
       ],
     );
@@ -269,6 +259,98 @@ class _ProfileScreenState extends State<ProfileScreen> {
         borderRadius: BorderRadius.circular(22),
         border: Border.all(color: AppColors.divider(context)),
       );
+
+  /// All of the user's photos, shown right on the profile. Tapping any tile
+  /// (or the add tile) opens the photo manager to reorder, add or remove.
+  Widget _buildPhotosCard() {
+    final photos = allPhotos;
+    const maxPhotos = 6;
+    final showAdd = photos.length < maxPhotos;
+
+    Widget addTile() => InkWell(
+          onTap: () => _push(const PhotoManagerScreen()),
+          borderRadius: BorderRadius.circular(14),
+          child: Container(
+            decoration: BoxDecoration(
+              color: AppColors.surfaceAlt(context),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppColors.divider(context)),
+            ),
+            child: Icon(Icons.add_rounded, size: 28, color: AppColors.textTertiary(context)),
+          ),
+        );
+
+    Widget photoTile(String url, int index) => GestureDetector(
+          onTap: () => _push(const PhotoManagerScreen()),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(14),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                CachedNetworkImage(
+                  imageUrl: url,
+                  fit: BoxFit.cover,
+                  placeholder: (_, __) => Container(color: AppColors.surfaceAlt(context)),
+                  errorWidget: (_, __, ___) => Container(
+                    color: AppColors.surfaceAlt(context),
+                    child: Icon(Icons.broken_image_outlined, color: AppColors.textTertiary(context)),
+                  ),
+                ),
+                if (index == 0)
+                  Positioned(
+                    left: 6,
+                    bottom: 6,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.55),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text("Main",
+                          style: AppType.sans(context, size: 10, weight: FontWeight.w600, color: Colors.white)),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+
+    final tiles = <Widget>[
+      for (var i = 0; i < photos.length; i++) photoTile(photos[i], i),
+      if (showAdd) addTile(),
+    ];
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: _cardDecoration(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(child: Text("MY PHOTOS", style: AppType.eyebrow(context))),
+              GestureDetector(
+                onTap: () => _push(const PhotoManagerScreen()),
+                child: Text("Manage",
+                    style: AppType.sans(context,
+                        size: 13, weight: FontWeight.w600, color: AppColors.themePrimary(context))),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          GridView.count(
+            crossAxisCount: 3,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            mainAxisSpacing: 8,
+            crossAxisSpacing: 8,
+            childAspectRatio: 3 / 4,
+            children: tiles,
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _buildStrengthCard() {
     return Container(
@@ -376,7 +458,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               children: [
                 Expanded(
                   child: Text(
-                    "Unlimited swipes · Boosts · Who liked you",
+                    "Unlimited swipes · Who liked you",
                     style: AppType.sans(context, size: 12, color: const Color(0xFFB9AE9C)),
                   ),
                 ),
@@ -428,9 +510,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
       decoration: _cardDecoration(),
       child: Column(
         children: [
-          row(Icons.bolt_rounded, "Boost", "Be seen first", () => _push(const BoostScreen(), reload: false)),
-          row(Icons.verified_outlined, "Verification", "Get the badge", () => _push(const VerificationScreen())),
-          row(Icons.photo_library_outlined, "Manage photos", "${allPhotos.length}", () => _push(const PhotoManagerScreen()), last: true),
+          // Boost is disabled for now; it returns in a later update.
+          row(Icons.verified_outlined, "Verification", "Get the badge", () => _push(const VerificationScreen()), last: true),
         ],
       ),
     );

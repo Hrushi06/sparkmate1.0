@@ -4,11 +4,11 @@ import 'package:sparkmate/screens/swipe_screen.dart';
 import 'package:sparkmate/screens/match_list_screen.dart';
 import 'package:sparkmate/screens/who_liked_you_screen.dart';
 import 'package:sparkmate/screens/confession_feed_screen.dart';
-import 'package:sparkmate/screens/daily_recommendations_screen.dart';
+import 'package:sparkmate/screens/profile_screen.dart';
 import 'package:sparkmate/theme/app_colors.dart';
 import 'package:sparkmate/services/notification_service.dart';
 
-/// App shell. Five tabs; your own profile opens from the avatar on Discover.
+/// App shell. Five tabs with Discover in the middle; opens on Discover.
 class MainScreen extends StatefulWidget {
   const MainScreen({super.key});
 
@@ -17,20 +17,21 @@ class MainScreen extends StatefulWidget {
 }
 
 class _MainScreenState extends State<MainScreen> {
-  int _currentIndex = 0;
+  static const _discoverIndex = 2;
+  int _currentIndex = _discoverIndex;
 
   final List<Widget> _screens = const [
-    SwipeScreen(),
-    DailyRecommendationsScreen(),
+    ProfileScreen(),
     ConfessionFeedScreen(),
+    SwipeScreen(),
     WhoLikedYouScreen(),
     MatchListScreen(),
   ];
 
   static const _tabs = [
-    _Tab(Icons.favorite_border_rounded, Icons.favorite_rounded, "Discover"),
-    _Tab(Icons.auto_awesome_outlined, Icons.auto_awesome, "Daily picks"),
+    _Tab(Icons.person_outline_rounded, Icons.person_rounded, "Profile"),
     _Tab(Icons.local_fire_department_outlined, Icons.local_fire_department, "Confess"),
+    _Tab(Icons.favorite_border_rounded, Icons.favorite_rounded, "Discover"),
     _Tab(Icons.star_border_rounded, Icons.star_rounded, "Likes"),
     _Tab(Icons.chat_bubble_outline_rounded, Icons.chat_bubble_rounded, "Chats", hasBadge: true),
   ];
