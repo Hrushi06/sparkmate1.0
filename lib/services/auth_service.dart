@@ -4,6 +4,10 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 import 'dart:io' show Platform;
 import 'package:flutter/services.dart' show PlatformException;
+import 'package:cloud_functions/cloud_functions.dart';
+import 'package:sparkmate/services/backend.dart';
+import 'package:sparkmate/services/pulse_service.dart';
+import 'package:sparkmate/services/revenue_cat_service.dart';
 
 class AuthService {
   final _auth = FirebaseAuth.instance;
@@ -21,11 +25,47 @@ class AuthService {
 
   Future<void> signOut() async {
     // Sign out from Google too if signed in via Google
-    final googleSignIn = GoogleSignIn();
-    if (await googleSignIn.isSignedIn()) {
-      await googleSignIn.signOut();
-    }
+    try {
+      final googleSignIn = GoogleSignIn();
+      if (await googleSignIn.isSignedIn()) {
+        await googleSignIn.signOut();
+      }
+    } catch (_) {}
+    await RevenueCatService.logout();
+    PulseService.clear();
     await _auth.signOut();
+  }
+
+  /// Permanently deletes the signed-in user's account and data.
+  ///
+  /// The `deleteAccount` Cloud Function removes everything (matches, chats,
+  /// photos, the login). If the function isn't deployed yet, the app removes
+  /// what the Firestore rules let it and deletes the login itself.
+  Future<void> deleteAccount() async {
+    final user = _auth.currentUser;
+    if (user == null) return;
+    try {
+      await Backend.call('deleteAccount');
+    } on FirebaseFunctionsException catch (e) {
+      if (e.code != 'not-found' && e.code != 'unimplemented') rethrow;
+      await _deleteAccountOnDevice(user);
+    }
+    await signOut();
+  }
+
+  Future<void> _deleteAccountOnDevice(User user) async {
+    final userRef = _db.collection('users').doc(user.uid);
+    await userRef.collection('private').doc('info').delete().catchError((_) {});
+    await userRef.delete();
+    try {
+      await user.delete();
+    } on FirebaseAuthException catch (e) {
+      if (e.code == 'requires-recent-login') {
+        throw Exception(
+            'For your security, please log out, log back in and try again.');
+      }
+      rethrow;
+    }
   }
 
   // ── Google Sign-In ──────────────────────────────────────────────────

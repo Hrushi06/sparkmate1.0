@@ -9,6 +9,9 @@ import 'package:sparkmate/screens/photo_manager_screen.dart';
 import 'package:sparkmate/screens/settings_screen.dart';
 import 'package:sparkmate/screens/premium_paywall_screen.dart';
 import 'package:sparkmate/theme/app_type.dart';
+import 'package:sparkmate/data/profile_options.dart';
+import 'package:sparkmate/services/pulse_service.dart';
+import 'package:sparkmate/widgets/pulse_widgets.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -49,7 +52,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
         (userData!["photos"] as List?)?.isNotEmpty == true;
     if (hasPhoto) score += 20;
     if ((userData!["interests"] as List?)?.isNotEmpty == true) score += 20;
-    if ((userData!["lookingFor"] ?? "").isNotEmpty) score += 20;
+    if ((userData!["lookingFor"] ?? "").isNotEmpty) score += 10;
+    // The richer details from setup.
+    final details = ["religion", "motherTongue", "smoking", "drinking", "workout", "diet"]
+        .where((k) => _str(k).isNotEmpty)
+        .length;
+    if (details >= 4) score += 10;
     return score;
   }
 
@@ -104,9 +112,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           IconButton(
             tooltip: "Log out",
             icon: const Icon(Icons.logout_rounded),
-            onPressed: () async {
-              await FirebaseAuth.instance.signOut();
-            },
+            onPressed: () => logOut(context),
           ),
           const SizedBox(width: 4),
         ],
@@ -131,6 +137,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
             _buildMenu(),
             const SizedBox(height: 12),
             _buildAboutCard(),
+            const SizedBox(height: 12),
+            _buildPinnedPulsesCard(),
             if (_list("interests").isNotEmpty) ...[
               const SizedBox(height: 12),
               _buildChipsCard("My interests", _list("interests")),
@@ -407,7 +415,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   Widget _buildPremiumCard() {
     final isPremium = userData?['isPremium'] == true;
-    const cream = Color(0xFFF5F0E8);
+    const cream = Color(0xFFF2F2F2);
 
     return GestureDetector(
       onTap: () {
@@ -432,7 +440,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 const Icon(Icons.workspace_premium_rounded, size: 16, color: AppColors.goldBright),
                 const SizedBox(width: 6),
                 Text(isPremium ? "SPARKMATE+ MEMBER" : "SPARKMATE PREMIUM",
-                    style: AppType.eyebrow(context, color: const Color(0xFFD8C9AE))),
+                    style: AppType.eyebrow(context, color: const Color(0xFFCFCFCF))),
               ],
             ),
             const SizedBox(height: 8),
@@ -443,14 +451,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       TextSpan(
                           text: "Enjoy the perks.",
                           style: AppType.serif(context,
-                              size: 25, italic: true, color: AppColors.darkPrimary, height: 1.15)),
+                              size: 25, italic: true, color: AppColors.goldBright, height: 1.15)),
                     ]
                   : [
                       TextSpan(text: "See who likes you ", style: AppType.serif(context, size: 25, color: cream, height: 1.15)),
                       TextSpan(
                           text: "before you swipe.",
                           style: AppType.serif(context,
-                              size: 25, italic: true, color: AppColors.darkPrimary, height: 1.15)),
+                              size: 25, italic: true, color: AppColors.goldBright, height: 1.15)),
                     ]),
             ),
             const SizedBox(height: 14),
@@ -458,19 +466,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
               children: [
                 Expanded(
                   child: Text(
-                    "Unlimited swipes · Who liked you",
-                    style: AppType.sans(context, size: 12, color: const Color(0xFFB9AE9C)),
+                    "1000 swipes a day · Who liked you",
+                    style: AppType.sans(context, size: 12, color: const Color(0xFFA8A8A8)),
                   ),
                 ),
                 const SizedBox(width: 10),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
                   decoration: BoxDecoration(
-                    color: isPremium ? Colors.white.withValues(alpha: 0.12) : AppColors.primary,
+                    color: isPremium ? Colors.white.withValues(alpha: 0.12) : Colors.white,
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: Text(isPremium ? "Manage" : "Upgrade",
-                      style: AppType.sans(context, size: 13, weight: FontWeight.w700, color: Colors.white)),
+                      style: AppType.sans(context, size: 13, weight: FontWeight.w700,
+                          color: isPremium ? Colors.white : AppColors.ink)),
                 ),
               ],
             ),
@@ -520,19 +529,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Widget _buildAboutCard() {
     final age = userData?["age"];
     final hasAge = (age is num && age > 0) || (age is String && (int.tryParse(age) ?? 0) > 0);
+    final goal = _str("lookingFor");
+    final goalEmoji = ProfileOptions.emojiFor(ProfileOptions.goals, goal);
     final facts = <String>[
       if (hasAge) "🎂 $age years",
       if (_str("gender").isNotEmpty) "🧬 ${_str("gender")}",
-      if (_str("location").isNotEmpty) "📍 ${_str("location")}",
-      if (_str("height").isNotEmpty) "📏 ${_str("height")}",
-      if (_str("lookingFor").isNotEmpty) "💞 ${_str("lookingFor")}",
-      if (_str("education").isNotEmpty) "🎓 ${_str("education")}",
-      if (_str("occupation").isNotEmpty) "💼 ${_str("occupation")}",
-      if (_str("languages").isNotEmpty) "🗣️ ${_str("languages")}",
-      if (_str("religion").isNotEmpty) "🛐 ${_str("religion")}",
-      if (_str("smoking").isNotEmpty) "🚬 ${_str("smoking")}",
-      if (_str("drinking").isNotEmpty) "🍷 ${_str("drinking")}",
-      if (_str("workout").isNotEmpty) "🏋️ ${_str("workout")}",
+      if (goal.isNotEmpty) "${goalEmoji.isEmpty ? "💞" : goalEmoji} $goal",
+      for (final f in ProfileOptions.facts(userData)) f.value,
+      ...ProfileOptions.habitChips(userData),
+      for (final p in _list("personality"))
+        "${ProfileOptions.emojiFor(ProfileOptions.personality, p)} $p".trim(),
     ];
     final bio = _str("bio");
 
@@ -560,6 +566,87 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  // ─────────────────────────── Pinned Pulses ───────────────────────────
+  List<Map<String, dynamic>> get _pinned => ((userData?["pinnedPulses"] as List?) ?? const [])
+      .whereType<Map>()
+      .map((e) => Map<String, dynamic>.from(e))
+      .toList();
+
+  Widget _buildPinnedPulsesCard() {
+    final pinned = _pinned;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(18),
+      decoration: _cardDecoration(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(child: Text("PINNED PULSES", style: AppType.eyebrow(context))),
+              GestureDetector(
+                onTap: _editPinnedPulses,
+                child: Text(pinned.isEmpty ? "Choose" : "Edit",
+                    style: AppType.sans(context, size: 13.5, weight: FontWeight.w700)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (pinned.isEmpty)
+            Text(
+              "Pin up to ${PulseService.maxPinned} of your favourite Daily Pulse answers. They show on your profile and say more than a bio.",
+              style: AppType.sans(context, size: 14, height: 1.4, color: AppColors.textSecondary(context)),
+            )
+          else
+            for (var i = 0; i < pinned.length; i++) ...[
+              if (i > 0) const SizedBox(height: 10),
+              PulseQuote(
+                question: (pinned[i]["question"] ?? "").toString(),
+                option: "${pinned[i]["optionEmoji"] ?? ""} ${pinned[i]["optionLabel"] ?? ""}".trim(),
+                take: (pinned[i]["take"] ?? "").toString(),
+              ),
+            ],
+        ],
+      ),
+    );
+  }
+
+  Future<void> _editPinnedPulses() async {
+    final messenger = ScaffoldMessenger.of(context);
+    List<Map<String, dynamic>> history;
+    try {
+      history = await PulseService.history(uid);
+    } catch (_) {
+      messenger.showSnackBar(const SnackBar(content: Text("Couldn't load your Pulse answers.")));
+      return;
+    }
+    if (!mounted) return;
+    if (history.isEmpty) {
+      messenger.showSnackBar(const SnackBar(
+          content: Text("Answer a Daily Pulse first, then pin your favourites here.")));
+      return;
+    }
+    final chosen = await showModalBottomSheet<List<String>>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: AppColors.surface(context),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+      builder: (_) => _PinnedPulsePicker(
+        history: history,
+        initial: _pinned.map((p) => p["promptId"].toString()).toList(),
+      ),
+    );
+    if (chosen == null) return;
+    try {
+      final pinned = await PulseService.setPinned(chosen);
+      if (!mounted) return;
+      setState(() => userData = {...?userData, "pinnedPulses": pinned});
+    } catch (_) {
+      messenger.showSnackBar(const SnackBar(content: Text("Couldn't save. Try again.")));
+    }
+  }
+
   Widget _buildChipsCard(String title, List<String> items) {
     return Container(
       width: double.infinity,
@@ -585,6 +672,102 @@ class _ProfileScreenState extends State<ProfileScreen> {
         border: Border.all(color: AppColors.divider(context)),
       ),
       child: Text(label, style: AppType.sans(context, size: 13)),
+    );
+  }
+}
+
+
+/// Pick up to three past Pulse answers to show on your profile.
+class _PinnedPulsePicker extends StatefulWidget {
+  const _PinnedPulsePicker({required this.history, required this.initial});
+  final List<Map<String, dynamic>> history;
+  final List<String> initial;
+
+  @override
+  State<_PinnedPulsePicker> createState() => _PinnedPulsePickerState();
+}
+
+class _PinnedPulsePickerState extends State<_PinnedPulsePicker> {
+  late final List<String> _selected = [...widget.initial];
+
+  void _toggle(String id) {
+    setState(() {
+      if (_selected.contains(id)) {
+        _selected.remove(id);
+      } else if (_selected.length < PulseService.maxPinned) {
+        _selected.add(id);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+              child: Text("Pin your Pulses", style: AppType.serif(context, size: 26)),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+              child: Text("${_selected.length} of ${PulseService.maxPinned} selected",
+                  style: AppType.sans(context, size: 13, color: AppColors.textTertiary(context))),
+            ),
+            Flexible(
+              child: ListView.separated(
+                shrinkWrap: true,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                itemCount: widget.history.length,
+                separatorBuilder: (_, __) => const SizedBox(height: 10),
+                itemBuilder: (context, i) {
+                  final h = widget.history[i];
+                  final id = h["promptId"].toString();
+                  final on = _selected.contains(id);
+                  return GestureDetector(
+                    onTap: () => _toggle(id),
+                    child: Opacity(
+                      opacity: on || _selected.length < PulseService.maxPinned ? 1 : 0.45,
+                      child: PulseQuote(
+                        question: (h["question"] ?? "").toString(),
+                        option: "${h["optionEmoji"] ?? ""} ${h["optionLabel"] ?? ""}".trim(),
+                        take: (h["take"] ?? "").toString(),
+                        trailing: Icon(
+                          on ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                          size: 22,
+                          color: on ? AppColors.textPrimary(context) : AppColors.textTertiary(context),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+              child: SizedBox(
+                width: double.infinity,
+                height: 52,
+                child: ElevatedButton(
+                  onPressed: () => Navigator.pop(context, _selected),
+                  style: ElevatedButton.styleFrom(
+                    elevation: 0,
+                    backgroundColor: AppColors.cta(context),
+                    foregroundColor: AppColors.onCta(context),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+                  ),
+                  child: Text("Save",
+                      style: AppType.sans(context, size: 16, weight: FontWeight.w700, color: AppColors.onCta(context))),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

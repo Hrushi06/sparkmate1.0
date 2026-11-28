@@ -6,21 +6,21 @@ class AppColors {
   AppColors._(); // prevent instantiation
 
   // ───────────────────────────── Brand ─────────────────────────────
-  // "Editorial Warmth": warm paper, ink, and a single coral accent.
-  static const Color primary = Color(0xFFE4583E);        // coral
-  static const Color primaryLight = Color(0xFFFBE3DC);   // coral tint
-  static const Color primaryDark = Color(0xFFB8432C);    // deep coral
-  static const Color primarySoft = Color(0xFFF2A897);    // soft coral
-  static const Color secondary = Color(0xFF5E6B3C);      // olive
-  static const Color secondaryLight = Color(0xFFE9EDDD); // olive tint
+  // Monochrome: black ink on soft grey, charcoal accents, white on night.
+  static const Color primary = Color(0xFF1A1A1A);        // near-black
+  static const Color primaryLight = Color(0xFFEBEBEB);   // light grey tint
+  static const Color primaryDark = Color(0xFF000000);    // black
+  static const Color primarySoft = Color(0xFFA6A6A6);    // mid grey
+  static const Color secondary = Color(0xFF4F5257);      // slate grey
+  static const Color secondaryLight = Color(0xFFE4E5E7); // slate tint
 
-  static const Color ink = Color(0xFF1C1915);            // primary CTA / text
-  static const Color paper = Color(0xFFF5F0E8);          // page background
-  static const Color sand = Color(0xFFECE4D7);           // image placeholder
+  static const Color ink = Color(0xFF111111);            // primary CTA / text
+  static const Color paper = Color(0xFFF4F4F4);          // page background
+  static const Color sand = Color(0xFFE6E6E6);           // image placeholder
 
   // ───────────────────────────── Gradients ─────────────────────────
   static const LinearGradient brandGradient = LinearGradient(
-    colors: [Color(0xFFE96A4F), Color(0xFFD24A31)],
+    colors: [Color(0xFF3A3A3A), Color(0xFF0D0D0D)],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
@@ -32,7 +32,7 @@ class AppColors {
   );
 
   static const LinearGradient premiumDarkGradient = LinearGradient(
-    colors: [Color(0xFF2B2620), Color(0xFF15120F)],
+    colors: [Color(0xFF262626), Color(0xFF0B0B0B)],
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,
   );
@@ -40,35 +40,35 @@ class AppColors {
   // ───────────────────────────── Semantic ──────────────────────────
   static const Color gold = Color(0xFFD9A441);
   static const Color goldBright = Color(0xFFEBCB86);
-  static const Color success = Color(0xFF4F8A5B);
-  static const Color error = Color(0xFFC8412E);
-  static const Color superLike = Color(0xFF5E6B3C); // olive
-  static const Color warning = Color(0xFFD08A2E);
-  static const Color verified = Color(0xFF5E6B3C);  // olive
+  static const Color success = Color(0xFF3F8F5A);
+  static const Color error = Color(0xFFD03B3B);
+  static const Color superLike = Color(0xFF4F5257); // slate
+  static const Color warning = Color(0xFFB7892F);
+  static const Color verified = Color(0xFF7A7F88);  // cool grey check
 
   // ───────────────────────────── Light Mode ────────────────────────
-  static const Color lightBackground = Color(0xFFF5F0E8);     // warm paper
-  static const Color lightSurface = Color(0xFFFFFDF9);         // card
-  static const Color lightSurfaceAlt = Color(0xFFECE4D7);      // sand
-  static const Color lightTextPrimary = Color(0xFF1C1915);     // ink
-  static const Color lightTextSecondary = Color(0xFF6B6358);   // warm grey
-  static const Color lightTextTertiary = Color(0xFF948B7E);    // muted
-  static const Color lightDivider = Color(0xFFE6DED1);         // hairline
-  static const Color lightInputFill = Color(0xFFFFFDF9);
-  static const Color lightInputBorder = Color(0xFFE6DED1);
+  static const Color lightBackground = Color(0xFFF4F4F4);     // soft grey
+  static const Color lightSurface = Color(0xFFFFFFFF);         // card
+  static const Color lightSurfaceAlt = Color(0xFFE9E9E9);      // raised grey
+  static const Color lightTextPrimary = Color(0xFF111111);     // ink
+  static const Color lightTextSecondary = Color(0xFF5E5E5E);
+  static const Color lightTextTertiary = Color(0xFF8C8C8C);
+  static const Color lightDivider = Color(0xFFE2E2E2);         // hairline
+  static const Color lightInputFill = Color(0xFFFFFFFF);
+  static const Color lightInputBorder = Color(0xFFE2E2E2);
 
   // ───────────────────────────── Dark Mode ─────────────────────────
-  static const Color darkBackground = Color(0xFF15120F);       // night paper
-  static const Color darkSurface = Color(0xFF1F1B17);          // card
-  static const Color darkSurfaceAlt = Color(0xFF2A251F);       // raised
-  static const Color darkTextPrimary = Color(0xFFF2EBDF);      // cream
-  static const Color darkTextSecondary = Color(0xFFB5AB9C);
-  static const Color darkTextTertiary = Color(0xFF81786B);
-  static const Color darkDivider = Color(0xFF342E27);
-  static const Color darkInputFill = Color(0xFF1F1B17);
-  static const Color darkInputBorder = Color(0xFF342E27);
-  static const Color darkPrimary = Color(0xFFEE6A50);          // brighter coral
-  static const Color darkPrimaryLight = Color(0xFF3A231C);     // coral tint
+  static const Color darkBackground = Color(0xFF0C0C0C);       // black
+  static const Color darkSurface = Color(0xFF171717);          // card
+  static const Color darkSurfaceAlt = Color(0xFF232323);       // raised
+  static const Color darkTextPrimary = Color(0xFFF2F2F2);      // white
+  static const Color darkTextSecondary = Color(0xFFADADAD);
+  static const Color darkTextTertiary = Color(0xFF777777);
+  static const Color darkDivider = Color(0xFF2B2B2B);
+  static const Color darkInputFill = Color(0xFF171717);
+  static const Color darkInputBorder = Color(0xFF2B2B2B);
+  static const Color darkPrimary = Color(0xFFE6E6E6);          // light grey accent
+  static const Color darkPrimaryLight = Color(0xFF262626);     // grey tint
 
   // ───────────────────────────── Helpers ───────────────────────────
   /// Get the correct background color for the current theme
@@ -131,13 +131,20 @@ class AppColors {
           ? darkPrimary
           : primary;
 
+  /// Text/icon color on top of [themePrimary]: white in light mode,
+  /// near-black in dark mode (where the accent is light grey).
+  static Color onThemePrimary(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+          ? darkBackground
+          : Colors.white;
+
   /// Get the theme-aware primary light color
   static Color themePrimaryLight(BuildContext context) =>
       Theme.of(context).brightness == Brightness.dark
           ? darkPrimaryLight
           : primaryLight;
 
-  /// Primary call-to-action fill: ink on paper (light), cream on night (dark).
+  /// Primary call-to-action fill: black on grey (light), white on black (dark).
   static Color cta(BuildContext context) =>
       Theme.of(context).brightness == Brightness.dark
           ? darkTextPrimary

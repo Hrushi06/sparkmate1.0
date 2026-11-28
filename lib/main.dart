@@ -6,8 +6,10 @@ import 'package:provider/provider.dart';
 import 'firebase_options.dart';
 import 'screens/auth_gate.dart';
 import 'screens/onboarding_screen.dart';
+import 'screens/launch_animation_screen.dart';
 import 'services/revenue_cat_service.dart';
 import 'providers/theme_provider.dart';
+import 'services/app_navigator.dart';
 
 Future<void> _firebaseMessagingBackgroundHandler(
     RemoteMessage message) async {
@@ -53,14 +55,17 @@ class SparkMateApp extends StatelessWidget {
     return Consumer<ThemeProvider>(
       builder: (context, themeProvider, child) {
         return MaterialApp(
+          navigatorKey: appNavigatorKey,
           debugShowCheckedModeBanner: false,
           title: 'SparkMate',
           themeMode: themeProvider.themeMode,
           theme: ThemeProvider.lightTheme,
           darkTheme: ThemeProvider.darkTheme,
-          home: showOnboarding
-              ? const OnboardingScreen()
-              : const AuthGate(),
+          home: LaunchAnimationScreen(
+            next: showOnboarding
+                ? const OnboardingScreen()
+                : const AuthGate(),
+          ),
         );
       },
     );

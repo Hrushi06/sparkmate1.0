@@ -1,37 +1,71 @@
+import 'dart:async';
+
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
-import 'package:sparkmate/theme/app_colors.dart';
+import 'package:sparkmate/screens/main_screen.dart';
+import 'package:sparkmate/screens/chat_screen.dart';
+import 'package:sparkmate/screens/who_liked_you_screen.dart';
+import 'package:sparkmate/services/app_navigator.dart';
+import 'package:sparkmate/widgets/in_app_banner.dart';
 
+/// Push notifications.
+///
+/// While the app is open, pushes appear as a banner at the top of the
+/// screen ([InAppBanner]). Tapping a banner, or a system notification while
+/// the app was in the background, opens the matching screen.
+///
+/// Like, match and message notifications are sent by Cloud Functions
+/// (see functions/index.js), so the app never writes them itself.
 class NotificationService {
   static final FirebaseMessaging _messaging = FirebaseMessaging.instance;
 
-  static Future<void> initialize(BuildContext context) async {
+  static StreamSubscription<RemoteMessage>? _foregroundSub;
+  static StreamSubscription<RemoteMessage>? _openedSub;
+  static StreamSubscription<String>? _tokenSub;
+
+  /// Safe to call more than once (e.g. after logging out and back in):
+  /// listeners are replaced, not duplicated.
+  static Future<void> initialize([BuildContext? _]) async {
     try {
-      // Request permission
-      NotificationSettings settings = await _messaging.requestPermission(
+      final settings = await _messaging.requestPermission(
         alert: true,
         badge: true,
         sound: true,
       );
+      final allowed =
+          settings.authorizationStatus == AuthorizationStatus.authorized ||
+              settings.authorizationStatus == AuthorizationStatus.provisional;
+      if (!allowed) return;
 
-      if (settings.authorizationStatus ==
-          AuthorizationStatus.authorized) {
-        // Save FCM token to Firestore
-        await saveToken();
+      await saveToken();
 
-        // Handle foreground messages
-        FirebaseMessaging.onMessage.listen((RemoteMessage message) {
-          if (message.notification != null) {
-            _showInAppNotification(
-              context,
-              message.notification!.title ?? "",
-              message.notification!.body ?? "",
-            );
-          }
-        });
+      // The 7:30 PM "Today's Pulse is live" push goes to everyone at once.
+      if (!kIsWeb) {
+        _messaging.subscribeToTopic('daily_pulse').catchError(
+            (Object e) => debugPrint('Pulse topic subscribe failed: $e'));
       }
+
+      // We draw our own banner in the foreground, so don't let iOS show
+      // its system banner on top of it.
+      await _messaging.setForegroundNotificationPresentationOptions(
+        alert: false,
+        badge: true,
+        sound: false,
+      );
+
+      await _foregroundSub?.cancel();
+      _foregroundSub = FirebaseMessaging.onMessage.listen(_showForeground);
+
+      await _openedSub?.cancel();
+      _openedSub =
+          FirebaseMessaging.onMessageOpenedApp.listen((m) => _open(m.data));
+
+      // App launched by tapping a notification.
+      final initial = await _messaging.getInitialMessage();
+      if (initial != null) _open(initial.data);
     } catch (e) {
       debugPrint("NotificationService initialization failed: $e");
     }
@@ -47,10 +81,12 @@ class NotificationService {
         await _tokenRef(uid).set({"fcmToken": token}, SetOptions(merge: true));
       }
 
-      // Refresh token when it changes
-      _messaging.onTokenRefresh.listen((newToken) async {
+      await _tokenSub?.cancel();
+      _tokenSub = _messaging.onTokenRefresh.listen((newToken) async {
+        final current = FirebaseAuth.instance.currentUser?.uid;
+        if (current == null) return;
         try {
-          await _tokenRef(uid)
+          await _tokenRef(current)
               .set({"fcmToken": newToken}, SetOptions(merge: true));
         } catch (e) {
           debugPrint("Error saving refreshed FCM token: $e");
@@ -61,44 +97,80 @@ class NotificationService {
     }
   }
 
-  static void _showInAppNotification(
-      BuildContext context, String title, String body) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Row(
-          children: [
-            const Icon(Icons.notifications,
-                color: Colors.white, size: 20),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white,
-                    ),
-                  ),
-                  Text(
-                    body,
-                    style: const TextStyle(color: Colors.white70),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        backgroundColor: AppColors.primary,
-        duration: const Duration(seconds: 4),
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
-      ),
+  // ── Foreground banner ───────────────────────────────────────────────
+
+  static void _showForeground(RemoteMessage message) {
+    final data = message.data;
+    final type = data['type'] as String?;
+    final title = message.notification?.title ?? '';
+    final body = message.notification?.body ?? '';
+    if (title.isEmpty && body.isEmpty) return;
+
+    // The call screen opens by itself from a Firestore listener.
+    if (type == 'call') return;
+
+    // Already reading this conversation.
+    if (type == 'message' && data['senderId'] == ChatScreen.activeChatUserId) {
+      return;
+    }
+
+    final (icon, avatar) = switch (type) {
+      'message' => (Icons.chat_bubble_rounded, data['senderId'] as String?),
+      'match' => (Icons.favorite_rounded, data['matchedUserId'] as String?),
+      'superlike' => (Icons.star_rounded, null),
+      'like' => (Icons.favorite_rounded, null),
+      'view' => (Icons.visibility_rounded, null),
+      'pulse' => (Icons.bolt_rounded, null),
+      _ => (Icons.notifications_rounded, null),
+    };
+
+    InAppBanner.show(
+      title: title,
+      body: body,
+      icon: icon,
+      avatarUserId: avatar,
+      onTap: () => _open(data),
     );
+  }
+
+  // ── Opening the right screen ────────────────────────────────────────
+
+  static void _open(Map<String, dynamic> data) {
+    final nav = appNavigatorKey.currentState;
+    if (nav == null || FirebaseAuth.instance.currentUser == null) return;
+
+    switch (data['type']) {
+      case 'message':
+        final uid = data['senderId'] as String?;
+        if (uid == null || uid == ChatScreen.activeChatUserId) return;
+        nav.push(MaterialPageRoute(
+          builder: (_) => ChatScreen(
+            otherUserId: uid,
+            otherUserName: (data['senderName'] as String?) ?? 'Chat',
+          ),
+        ));
+        break;
+      case 'match':
+        final uid = data['matchedUserId'] as String?;
+        if (uid == null || uid == ChatScreen.activeChatUserId) return;
+        nav.push(MaterialPageRoute(
+          builder: (_) => ChatScreen(
+            otherUserId: uid,
+            otherUserName: (data['matchedUserName'] as String?) ?? 'Your match',
+          ),
+        ));
+        break;
+      case 'pulse':
+        nav.popUntil((route) => route.isFirst);
+        MainScreen.requestedTab.value = MainScreen.pulseTab;
+        break;
+      case 'like':
+      case 'superlike':
+        nav.push(MaterialPageRoute(builder: (_) => const WhoLikedYouScreen(showBack: true)));
+        break;
+      default:
+        break;
+    }
   }
 
   // Private doc: only the owner (and Cloud Functions) can read the token.
@@ -108,7 +180,4 @@ class NotificationService {
           .doc(uid)
           .collection("private")
           .doc("info");
-
-  // Like, match and message notifications are sent by Cloud Functions
-  // (see functions/index.js), so the app never writes them itself.
 }

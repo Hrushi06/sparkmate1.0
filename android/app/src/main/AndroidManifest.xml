@@ -14,6 +14,11 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- Internet — Firebase Storage uploads -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Voice messages and voice calls -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <!-- Location — Nearby map screen -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />

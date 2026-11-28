@@ -276,7 +276,7 @@ class _VerificationScreenState extends State<VerificationScreen> {
                                   color: AppColors.themePrimary(context),
                                   shape: BoxShape.circle,
                                 ),
-                                child: const Icon(Icons.camera_alt, color: Colors.white, size: 28),
+                                child: Icon(Icons.camera_alt, color: AppColors.onThemePrimary(context), size: 28),
                               ),
                               const SizedBox(height: 12),
                               Text(
@@ -296,8 +296,8 @@ class _VerificationScreenState extends State<VerificationScreen> {
                   ),
                   onPressed: isLoading ? null : submitVerification,
                   child: isLoading
-                      ? const CircularProgressIndicator(color: Colors.white)
-                      : const Text("Submit for Verification", style: TextStyle(fontSize: 16, color: Colors.white, fontWeight: FontWeight.bold)),
+                      ? CircularProgressIndicator(color: AppColors.onThemePrimary(context))
+                      : Text("Submit for Verification", style: TextStyle(fontSize: 16, color: AppColors.onThemePrimary(context), fontWeight: FontWeight.bold)),
                 ),
               ],
 

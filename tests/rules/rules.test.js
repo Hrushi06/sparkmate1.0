@@ -49,11 +49,9 @@ beforeEach(async () => {
       senderId: BOB, text: "hey", seen: false, timestamp: new Date(),
     });
     await setDoc(doc(db, `stories/s1`), {uid: BOB, imageUrl: "x", viewedBy: []});
-    await setDoc(doc(db, `confessions/c1`), {
-      authorUid: BOB, text: "secret", sparkCount: 0, commentCount: 0, sparkedBy: [],
-    });
-    await setDoc(doc(db, `reveal_requests/r1`), {
-      fromUid: BOB, toUid: ALICE, confessionId: "c1", status: "pending",
+    await setDoc(doc(db, `daily_prompts/2026-01-01`), {questionText: "Tea or coffee?"});
+    await setDoc(doc(db, `daily_prompts/2026-01-01/answers/${BOB}`), {
+      uid: BOB, option: "A", take: "chai",
     });
   });
 });
@@ -185,27 +183,25 @@ test("typing indicator: only your own flag", async () => {
   await assertFails(updateDoc(doc(as(ALICE), `chats/${CHAT}`), {[`typing_${BOB}`]: true}));
 });
 
-// ── Stories, confessions, reveals, reports ────────────────────────────
+// ── Stories, Pulse, reports ────────────────────────────
 test("stories: viewers can add only themselves to viewedBy", async () => {
   await assertSucceeds(updateDoc(doc(as(ALICE), "stories/s1"), {viewedBy: arrayUnion(ALICE)}));
   await assertFails(updateDoc(doc(as(ALICE), "stories/s1"), {viewedBy: arrayUnion(EVE)}));
   await assertFails(updateDoc(doc(as(ALICE), "stories/s1"), {caption: "defaced"}));
 });
 
-test("confessions: spark toggles by exactly one", async () => {
-  await assertSucceeds(updateDoc(doc(as(ALICE), "confessions/c1"), {
-    sparkedBy: arrayUnion(ALICE), sparkCount: increment(1),
-  }));
-  await assertFails(updateDoc(doc(as(EVE), "confessions/c1"), {
-    sparkedBy: arrayUnion(EVE), sparkCount: increment(100),
-  }));
-  await assertFails(updateDoc(doc(as(EVE), "confessions/c1"), {text: "changed"}));
+test("pulse: answers are hidden from others and server-written only", async () => {
+  await assertSucceeds(getDoc(doc(as(EVE), "daily_prompts/2026-01-01")));
+  await assertFails(getDoc(doc(as(EVE), `daily_prompts/2026-01-01/answers/${BOB}`)));
+  await assertSucceeds(getDoc(doc(as(BOB), `daily_prompts/2026-01-01/answers/${BOB}`)));
+  await assertFails(setDoc(doc(as(EVE), `daily_prompts/2026-01-01/answers/${EVE}`), {option: "B"}));
+  await assertFails(setDoc(doc(as(EVE), "daily_prompts/2026-01-02"), {questionText: "x"}));
+  await assertFails(setDoc(doc(as(EVE), `pulse_counts/${EVE}`), {likes: 0}));
 });
 
-test("reveal: only the recipient can accept", async () => {
-  await assertFails(updateDoc(doc(as(EVE), "reveal_requests/r1"), {status: "matched"}));
-  await assertFails(updateDoc(doc(as(BOB), "reveal_requests/r1"), {status: "matched"}));
-  await assertSucceeds(updateDoc(doc(as(ALICE), "reveal_requests/r1"), {status: "matched"}));
+test("pulse: users cannot fake activity or pinned answers", async () => {
+  await assertFails(updateDoc(doc(as(ALICE), `users/${ALICE}`), {pulseActive: "2026-01-01"}));
+  await assertFails(updateDoc(doc(as(ALICE), `users/${ALICE}`), {pinnedPulses: [{take: "fake"}]}));
 });
 
 test("reports are write-only", async () => {

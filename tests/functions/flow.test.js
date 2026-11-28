@@ -70,9 +70,30 @@ test("free users get 1 super like per day", async () => {
       await exists("swipes/a/superLiked/s1")), "second super like removed");
 });
 
-test("accepting a confession reveal creates the match", async () => {
-  await db.doc("reveal_requests/r1").set({fromUid: "c", toUid: "a", status: "pending"});
-  await db.doc("reveal_requests/r1").update({status: "matched"});
+test("pulse like carries the answer and pins both answers in the chat", async () => {
+  const key = "2026-01-01";
+  await db.doc(`daily_prompts/${key}`).set({
+    questionText: "Ideal Sunday?",
+    optionA: {emoji: "😴", label: "Sleep till noon"},
+    optionB: {emoji: "🚗", label: "6 AM road trip"},
+  });
+  await db.doc(`daily_prompts/${key}/answers/c`).set({option: "A", take: "naps"});
+  await db.doc(`daily_prompts/${key}/answers/a`).set({option: "B", take: "highway chai"});
+  // What sendPulseLike writes.
+  await db.doc("swipes/c/liked/a").set({
+    timestamp: FieldValue.serverTimestamp(), source: "pulse",
+    promptId: key, pulseAnswerId: `${key}_a`, reactionTag: "disagree",
+  });
+  assert.ok(await waitFor(async () =>
+    (await db.doc("likes_received/a/from/c").get()).data()?.source === "pulse"));
+  const received = (await db.doc("likes_received/a/from/c").get()).data();
+  assert.equal(received.take, "highway chai");
+  assert.equal(received.reactionTag, "disagree");
+
+  await like("a", "c");
   assert.ok(await waitFor(() => exists("matches/a/users/c")));
-  assert.ok(await exists("chats/a_c"));
+  const chat = (await db.doc("chats/a_c").get()).data();
+  assert.equal(chat.pulse.question, "Ideal Sunday?");
+  assert.equal(chat.pulse.answers.a.take, "highway chai");
+  assert.equal(chat.pulse.answers.c.label, "Sleep till noon");
 });

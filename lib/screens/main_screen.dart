@@ -1,11 +1,18 @@
+import 'dart:async';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:sparkmate/screens/call_screen.dart';
+import 'package:sparkmate/services/call_service.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:sparkmate/screens/swipe_screen.dart';
 import 'package:sparkmate/screens/match_list_screen.dart';
 import 'package:sparkmate/screens/who_liked_you_screen.dart';
-import 'package:sparkmate/screens/confession_feed_screen.dart';
+import 'package:sparkmate/screens/pulse_screen.dart';
+import 'package:sparkmate/services/pulse_service.dart';
 import 'package:sparkmate/screens/profile_screen.dart';
 import 'package:sparkmate/theme/app_colors.dart';
 import 'package:sparkmate/services/notification_service.dart';
@@ -16,17 +23,23 @@ import 'package:sparkmate/theme/app_type.dart';
 class MainScreen extends StatefulWidget {
   const MainScreen({super.key});
 
+  static const pulseTab = 1;
+
+  /// Set to switch tabs from outside (e.g. tapping the Daily Pulse push).
+  static final ValueNotifier<int?> requestedTab = ValueNotifier(null);
+
   @override
   State<MainScreen> createState() => _MainScreenState();
 }
 
-class _MainScreenState extends State<MainScreen> {
+class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
+  StreamSubscription? _incomingCallSub;
   static const _discoverIndex = 2;
   int _currentIndex = _discoverIndex;
 
   final List<Widget> _screens = const [
     ProfileScreen(),
-    ConfessionFeedScreen(),
+    PulseScreen(),
     SwipeScreen(),
     WhoLikedYouScreen(),
     MatchListScreen(),
@@ -34,7 +47,7 @@ class _MainScreenState extends State<MainScreen> {
 
   static const _tabs = [
     _Tab(Icons.person_outline_rounded, Icons.person_rounded, "Profile"),
-    _Tab(Icons.local_fire_department_outlined, Icons.local_fire_department, "Confess"),
+    _Tab(Icons.bolt_outlined, Icons.bolt_rounded, "Pulse"),
     _Tab(Icons.favorite_border_rounded, Icons.favorite_rounded, "Discover"),
     _Tab(Icons.star_border_rounded, Icons.star_rounded, "Likes"),
     _Tab(Icons.chat_bubble_outline_rounded, Icons.chat_bubble_rounded, "Chats", hasBadge: true),
@@ -43,11 +56,97 @@ class _MainScreenState extends State<MainScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    MainScreen.requestedTab.addListener(_onTabRequested);
+    _onTabRequested();
+    _setOnline(true);
+    _listenForCalls();
     // Ask for notifications first, then location, so the prompts never overlap.
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      await NotificationService.initialize(context);
+      await NotificationService.initialize();
       await _maybeAskForLocation();
     });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    MainScreen.requestedTab.removeListener(_onTabRequested);
+    _incomingCallSub?.cancel();
+    _setOnline(false);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _setOnline(true);
+      _refreshPulse();
+    }
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.detached) {
+      _setOnline(false);
+    }
+  }
+
+  void _onTabRequested() {
+    final tab = MainScreen.requestedTab.value;
+    if (tab == null) return;
+    MainScreen.requestedTab.value = null;
+    _select(tab);
+  }
+
+  void _select(int index) {
+    if (index == MainScreen.pulseTab) _refreshPulse();
+    if (mounted) setState(() => _currentIndex = index);
+  }
+
+  /// Keeps the Pulse tab (and its "not answered yet" dot) current.
+  void _refreshPulse() {
+    unawaited(PulseService.refresh().then<void>((_) {},
+        onError: (Object e) => debugPrint('Pulse refresh failed: $e')));
+  }
+
+  /// Presence for the chat header ("online" / "active 5m ago").
+  void _setOnline(bool online) {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return;
+    FirebaseFirestore.instance.collection('users').doc(uid).set({
+      'isOnline': online,
+      'lastActive': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true)).catchError((_) {});
+  }
+
+  /// Opens the call screen when someone rings this user.
+  void _listenForCalls() {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return;
+    // Get the call relay list ready before any call starts.
+    CallService.prefetchIceServers();
+    _incomingCallSub = CallService.incomingCalls(uid).listen((snap) {
+      for (final change in snap.docChanges) {
+        if (change.type != DocumentChangeType.added) continue;
+        final data = change.doc.data();
+        if (data == null) continue;
+        final created = (data['createdAt'] as Timestamp?)?.toDate();
+        final stale = created != null &&
+            DateTime.now().difference(created) > CallService.ringTimeout;
+        if (stale || CallScreen.activeCallIds.contains(change.doc.id)) continue;
+        if (CallScreen.inCall) {
+          // Already on a call: tell the caller we're busy.
+          change.doc.reference.update({'status': 'declined'}).catchError((_) {});
+          continue;
+        }
+        if (!mounted) return;
+        Navigator.of(context).push(MaterialPageRoute(
+          builder: (_) => CallScreen.incoming(
+            callId: change.doc.id,
+            otherUserId: data['callerId'] as String? ?? '',
+            otherName: data['callerName'] as String? ?? 'Someone',
+            otherPhoto: data['callerPhoto'] as String?,
+          ),
+        ));
+      }
+    }, onError: (e) => debugPrint('Incoming call listener: $e'));
   }
 
   static const _locationPromptKey = 'location_prompt_dismissed_at';
@@ -193,7 +292,19 @@ class _MainScreenState extends State<MainScreen> {
     final labelColor = isActive ? AppColors.textPrimary(context) : AppColors.textTertiary(context);
 
     Widget icon = Icon(isActive ? tab.activeIcon : tab.icon, color: iconColor, size: 25);
-    if (tab.hasBadge) {
+    if (index == MainScreen.pulseTab) {
+      // Dot until today's Pulse is answered.
+      final base = icon;
+      icon = ValueListenableBuilder<PulseFeed?>(
+        valueListenable: PulseService.feed,
+        builder: (context, feed, _) => Badge(
+          isLabelVisible: feed != null && !feed.answered,
+          backgroundColor: AppColors.themePrimary(context),
+          smallSize: 8,
+          child: base,
+        ),
+      );
+    } else if (tab.hasBadge) {
       icon = Badge(
         backgroundColor: AppColors.themePrimary(context),
         smallSize: 8,
@@ -206,7 +317,7 @@ class _MainScreenState extends State<MainScreen> {
       button: true,
       label: tab.label,
       child: InkResponse(
-        onTap: () => setState(() => _currentIndex = index),
+        onTap: () => _select(index),
         radius: 36,
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 4),

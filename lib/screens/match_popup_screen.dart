@@ -66,7 +66,7 @@ class _MatchPopupScreenState extends State<MatchPopupScreen> with SingleTickerPr
               const Text(
                 "🎉 IT'S A MATCH!",
                 style: TextStyle(
-                  color: AppColors.primary,
+                  color: Colors.white,
                   fontSize: 32,
                   fontWeight: FontWeight.bold,
                 ),
@@ -83,7 +83,7 @@ class _MatchPopupScreenState extends State<MatchPopupScreen> with SingleTickerPr
                   else
                     const CircleAvatar(
                       radius: 70,
-                      backgroundColor: AppColors.primary,
+                      backgroundColor: Color(0xFF2E2E2E),
                       child: Icon(Icons.person, size: 70, color: Colors.white),
                     ),
                   // Heart overlay
@@ -96,7 +96,7 @@ class _MatchPopupScreenState extends State<MatchPopupScreen> with SingleTickerPr
                         color: Colors.white,
                         shape: BoxShape.circle,
                       ),
-                      child: const Icon(Icons.favorite, color: AppColors.primary, size: 30),
+                      child: const Icon(Icons.favorite, color: AppColors.ink, size: 30),
                     ),
                   ),
                 ],
@@ -124,13 +124,13 @@ class _MatchPopupScreenState extends State<MatchPopupScreen> with SingleTickerPr
                     return Container(
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                       decoration: BoxDecoration(
-                        color: AppColors.primary.withOpacity(0.2),
-                        border: Border.all(color: AppColors.primary),
+                        color: Colors.white.withValues(alpha: 0.12),
+                        border: Border.all(color: Colors.white54),
                         borderRadius: BorderRadius.circular(16),
                       ),
                       child: Text(
                         "$score% Match",
-                        style: const TextStyle(color: AppColors.primary, fontWeight: FontWeight.bold, fontSize: 16),
+                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
                       ),
                     );
                   }
@@ -145,7 +145,8 @@ class _MatchPopupScreenState extends State<MatchPopupScreen> with SingleTickerPr
             const SizedBox(height: 40),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
+                backgroundColor: Colors.white,
+                foregroundColor: AppColors.ink,
                 padding: const EdgeInsets.symmetric(
                     horizontal: 40, vertical: 14),
                 shape: RoundedRectangleBorder(
@@ -191,7 +192,7 @@ class _MatchPopupScreenState extends State<MatchPopupScreen> with SingleTickerPr
           emissionFrequency: 0.05,
           numberOfParticles: 50,
           gravity: 0.1,
-          colors: const [AppColors.primary, Colors.white, AppColors.primary],
+          colors: const [Colors.white, Color(0xFFBDBDBD), Color(0xFF7A7A7A), AppColors.goldBright],
         ),
       ),
     ],

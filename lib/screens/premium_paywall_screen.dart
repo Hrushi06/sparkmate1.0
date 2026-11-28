@@ -50,8 +50,8 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> {
   final List<Map<String, dynamic>> _features = [
     {
       "icon": Icons.favorite,
-      "title": "Unlimited Swipes",
-      "subtitle": "Swipe right as much as you want",
+      "title": "1000 Swipes a Day",
+      "subtitle": "Up from 30 a day on the free plan",
     },
     {
       "icon": Icons.visibility,
@@ -224,7 +224,7 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> {
                 Container(
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
-                    color: AppColors.gold.withOpacity(0.15),
+                    color: AppColors.gold.withValues(alpha: 0.15),
                     shape: BoxShape.circle,
                   ),
                   child: const Icon(Icons.local_fire_department, color: AppColors.gold, size: 50),
@@ -242,7 +242,7 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> {
                 Text(
                   "Unlock your full dating potential.",
                   style: TextStyle(
-                    color: Colors.white.withOpacity(0.8),
+                    color: Colors.white.withValues(alpha: 0.8),
                     fontSize: 16,
                   ),
                 ),
@@ -262,7 +262,7 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> {
                             Container(
                               padding: const EdgeInsets.all(12),
                               decoration: BoxDecoration(
-                                color: AppColors.gold.withOpacity(0.2),
+                                color: AppColors.gold.withValues(alpha: 0.2),
                                 shape: BoxShape.circle,
                               ),
                               child: Icon(feature['icon'], color: AppColors.gold, size: 28),
@@ -284,7 +284,7 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> {
                                   Text(
                                     feature['subtitle'],
                                     style: TextStyle(
-                                      color: Colors.white.withOpacity(0.6),
+                                      color: Colors.white.withValues(alpha: 0.6),
                                       fontSize: 14,
                                     ),
                                   ),
@@ -349,7 +349,7 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> {
                 const SizedBox(height: 16),
                 Text(
                   "One-time secure payment via Razorpay.",
-                  style: TextStyle(color: Colors.white.withOpacity(0.4), fontSize: 12),
+                  style: TextStyle(color: Colors.white.withValues(alpha: 0.4), fontSize: 12),
                 ),
                 const SizedBox(height: 8),
                 Row(
@@ -357,12 +357,12 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> {
                   children: [
                     GestureDetector(
                       onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TermsScreen())),
-                      child: Text("Terms", style: TextStyle(color: Colors.white.withOpacity(0.4), fontSize: 12, decoration: TextDecoration.underline)),
+                      child: Text("Terms", style: TextStyle(color: Colors.white.withValues(alpha: 0.4), fontSize: 12, decoration: TextDecoration.underline)),
                     ),
-                    Text(" · ", style: TextStyle(color: Colors.white.withOpacity(0.4), fontSize: 12)),
+                    Text(" · ", style: TextStyle(color: Colors.white.withValues(alpha: 0.4), fontSize: 12)),
                     GestureDetector(
                       onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PrivacyPolicyScreen())),
-                      child: Text("Privacy", style: TextStyle(color: Colors.white.withOpacity(0.4), fontSize: 12, decoration: TextDecoration.underline)),
+                      child: Text("Privacy", style: TextStyle(color: Colors.white.withValues(alpha: 0.4), fontSize: 12, decoration: TextDecoration.underline)),
                     ),
                   ],
                 ),
@@ -380,7 +380,7 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> {
       width: MediaQuery.of(context).size.width * 0.28,
       padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 8),
       decoration: BoxDecoration(
-        color: isSelected ? AppColors.gold.withOpacity(0.15) : Colors.white.withOpacity(0.05),
+        color: isSelected ? AppColors.gold.withValues(alpha: 0.15) : Colors.white.withValues(alpha: 0.05),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: isSelected ? AppColors.gold : Colors.transparent,
@@ -401,7 +401,7 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> {
           Text(
             tier['period'],
             style: TextStyle(
-              color: isSelected ? AppColors.gold : Colors.white.withOpacity(0.8),
+              color: isSelected ? AppColors.gold : Colors.white.withValues(alpha: 0.8),
               fontSize: 14,
             ),
           ),
@@ -409,7 +409,7 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> {
           Text(
             tier['price'],
             style: TextStyle(
-              color: Colors.white.withOpacity(0.9),
+              color: Colors.white.withValues(alpha: 0.9),
               fontSize: 18,
               fontWeight: FontWeight.w600,
             ),

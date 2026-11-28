@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:sparkmate/services/backend.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:sparkmate/data/profile_options.dart';
 import 'package:sparkmate/services/location_service.dart';
 import 'package:sparkmate/screens/photo_manager_screen.dart';
 import 'package:sparkmate/theme/app_colors.dart';
+import 'package:sparkmate/theme/app_type.dart';
+import 'package:sparkmate/widgets/spark_ui.dart';
 
 class ProfileEditScreen extends StatefulWidget {
   const ProfileEditScreen({super.key});
@@ -18,24 +22,32 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
   final bioController = TextEditingController();
   final ageController = TextEditingController();
   final locationController = TextEditingController();
-  final heightController = TextEditingController();
   final educationController = TextEditingController();
   final occupationController = TextEditingController();
-  final languagesController = TextEditingController();
 
   String? selectedGender;
-  String? selectedLookingFor;
-  String? selectedReligion;
-  String? selectedSmoking;
-  String? selectedDrinking;
-  String? selectedWorkout;
   bool isLoading = false;
+  bool isSaving = false;
   List<String> selectedInterests = [];
   List<String> selectedHobbies = [];
   double? latitude;
   double? longitude;
   List<Map<String, dynamic>> userPrompts = [];
   List<String> userPhotos = [];
+
+  // Profile details (same values as profile setup).
+  String lookingFor = "";
+  int heightCm = 0;
+  String educationLevel = "";
+  String religion = "";
+  String motherTongue = "";
+  List<String> languages = [];
+  String smoking = "";
+  String drinking = "";
+  String workout = "";
+  String diet = "";
+  String familyPlans = "";
+  List<String> personality = [];
 
   final List<String> availablePrompts = [
     "A shower thought I recently had...",
@@ -45,49 +57,25 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
     "The way to win me over is...",
     "I'm looking for someone who...",
     "A random fact I love is...",
+    "My ideal Sunday looks like...",
+    "We'll get along if...",
   ];
 
-  final List<String> genderOptions = [
-    "Man", "Woman", "Non-binary", "Other"
-  ];
-
-  final List<String> lookingForOptions = [
-    "Something serious",
-    "Something casual",
-    "Long-term, open to short",
-    "Short-term, open to long",
-    "New friends",
-    "Still figuring it out",
-  ];
-
-  final List<String> religionOptions = [
-    "Christian", "Muslim", "Hindu", "Buddhist", 
-    "Jewish", "Spiritual", "Agnostic", "Atheist", "Other"
-  ];
-
-  final List<String> smokingOptions = [
-    "Yes", "No", "Sometimes"
-  ];
-
-  final List<String> drinkingOptions = [
-    "Yes", "No", "Socially"
-  ];
-
-  final List<String> workoutOptions = [
-    "Daily", "Sometimes", "Never"
-  ];
+  final List<String> genderOptions = ["Man", "Woman", "Non-binary", "Other"];
 
   final List<String> allInterests = [
     "🎨 Art", "✍️ Writing", "🍜 Foodie", "⛺ Camping",
     "🏙️ City breaks", "🎵 Music", "📚 Reading", "🏋️ Fitness",
     "✈️ Travel", "🎮 Gaming", "🐾 Pets", "🍳 Cooking",
     "📸 Photography", "🧘 Yoga", "🎬 Movies", "🌿 Nature",
+    "🏏 Cricket", "⚽ Football", "🎧 Podcasts", "☕ Coffee",
   ];
 
   final List<String> allHobbies = [
     "🎸 Guitar", "👗 Fashion", "🍷 Wine tasting", "💃 Dancing",
     "🎤 Karaoke", "🏄 Surfing", "🎭 Theater", "🧩 Puzzles",
     "🔭 Astronomy", "🪴 Gardening", "🛹 Skateboarding", "🚲 Cycling",
+    "🏍️ Biking", "🥾 Trekking", "♟️ Chess", "🎨 Painting",
   ];
 
   @override
@@ -96,72 +84,75 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
     loadProfile();
   }
 
+  @override
+  void dispose() {
+    for (final c in [
+      nameController, bioController, ageController, locationController,
+      educationController, occupationController,
+    ]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
   Future<void> loadProfile() async {
     final uid = FirebaseAuth.instance.currentUser!.uid;
-    final doc = await FirebaseFirestore.instance
-        .collection("users")
-        .doc(uid)
-        .get();
+    final doc = await FirebaseFirestore.instance.collection("users").doc(uid).get();
     final data = doc.data();
-    if (data != null) {
+    if (data == null || !mounted) return;
+
+    String pick(String v, List<ProfileOption> opts) => opts.any((o) => o.value == v) ? v : "";
+
+    setState(() {
       nameController.text = data["name"] ?? "";
       bioController.text = data["bio"] ?? "";
       ageController.text = data["age"]?.toString() ?? "";
       locationController.text = data["location"] ?? "";
-      heightController.text = data["height"] ?? "";
       educationController.text = data["education"] ?? "";
       occupationController.text = data["occupation"] ?? "";
-      languagesController.text = data["languages"] ?? "";
-      latitude = data["latitude"];
-      longitude = data["longitude"];
+      latitude = (data["latitude"] as num?)?.toDouble();
+      longitude = (data["longitude"] as num?)?.toDouble();
 
-      // Safe gender loading
-      final gender = data["gender"] ?? "";
-      final mappedGender = _mapGender(gender);
-      setState(() {
-        selectedGender = genderOptions.contains(mappedGender)
-            ? mappedGender
-            : null;
-        final lf = data["lookingFor"] ?? "";
-        selectedLookingFor = lookingForOptions.contains(lf) ? lf : null;
-        
-        final rel = data["religion"] ?? "";
-        selectedReligion = religionOptions.contains(rel) ? rel : null;
+      final mappedGender = _mapGender(data["gender"] ?? "");
+      selectedGender = genderOptions.contains(mappedGender) ? mappedGender : null;
 
-        final smo = data["smoking"] ?? "";
-        selectedSmoking = smokingOptions.contains(smo) ? smo : null;
+      lookingFor = ProfileOptions.str(data, "lookingFor");
+      heightCm = ProfileOptions.heightCm(data["height"]);
+      educationLevel = pick(ProfileOptions.str(data, "educationLevel"), ProfileOptions.educationLevels);
+      religion = ProfileOptions.str(data, "religion");
+      motherTongue = ProfileOptions.str(data, "motherTongue");
+      languages = ProfileOptions.list(data, "languages").where((l) => l != motherTongue).toList();
+      smoking = pick(ProfileOptions.smokingValue(data), ProfileOptions.smoking);
+      drinking = pick(ProfileOptions.drinkingValue(data), ProfileOptions.drinking);
+      workout = pick(ProfileOptions.workoutValue(data), ProfileOptions.workout);
+      diet = pick(ProfileOptions.str(data, "diet"), ProfileOptions.diet);
+      familyPlans = pick(ProfileOptions.str(data, "familyPlans"), ProfileOptions.familyPlans);
+      personality = ProfileOptions.list(data, "personality");
 
-        final drk = data["drinking"] ?? "";
-        selectedDrinking = drinkingOptions.contains(drk) ? drk : null;
+      selectedInterests = List<String>.from(data["interests"] ?? []);
+      selectedHobbies = List<String>.from(data["hobbies"] ?? []);
+      if (data["prompts"] != null) {
+        userPrompts = List<Map<String, dynamic>>.from(data["prompts"]);
+      }
 
-        final wrk = data["workout"] ?? "";
-        selectedWorkout = workoutOptions.contains(wrk) ? wrk : null;
-
-        selectedInterests = List<String>.from(data["interests"] ?? []);
-        selectedHobbies = List<String>.from(data["hobbies"] ?? []);
-        
-        if (data["prompts"] != null) {
-          userPrompts = List<Map<String, dynamic>>.from(data["prompts"]);
-        }
-
-        final List<String> list = List<String>.from(data['photos'] ?? []);
-        final String? main = data['photoUrl'] as String?;
-        if (main != null && main.isNotEmpty && !list.contains(main)) {
-          list.insert(0, main);
-        }
-        userPhotos = list;
-      });
-    }
+      final List<String> list = List<String>.from(data['photos'] ?? []);
+      final String? main = data['photoUrl'] as String?;
+      if (main != null && main.isNotEmpty && !list.contains(main)) list.insert(0, main);
+      userPhotos = list;
+    });
   }
 
   // Map old values to new ones
   String _mapGender(String gender) {
     switch (gender.toLowerCase()) {
-      case "male": return "Man";
-      case "female": return "Woman";
-      case "man": return "Man";
-      case "woman": return "Woman";
-      default: return gender;
+      case "male":
+      case "man":
+        return "Man";
+      case "female":
+      case "woman":
+        return "Woman";
+      default:
+        return gender;
     }
   }
 
@@ -171,13 +162,14 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
   }
 
   Future<void> saveProfile() async {
-    setState(() => isLoading = true);
+    if (nameController.text.trim().length < 2) {
+      _toast("Please enter your name");
+      return;
+    }
+    setState(() => isSaving = true);
     final uid = FirebaseAuth.instance.currentUser!.uid;
     try {
-      await FirebaseFirestore.instance
-          .collection("users")
-          .doc(uid)
-          .update({
+      await FirebaseFirestore.instance.collection("users").doc(uid).update({
         "name": nameController.text.trim(),
         "bio": bioController.text.trim(),
         // Ages under 18 are rejected by the security rules; keep the old one.
@@ -186,228 +178,383 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
         "location": locationController.text.trim(),
         "latitude": Backend.coarse(latitude),
         "longitude": Backend.coarse(longitude),
-        "height": heightController.text.trim(),
+        if (heightCm > 0) "height": heightCm,
         "education": educationController.text.trim(),
+        "educationLevel": educationLevel,
         "occupation": occupationController.text.trim(),
-        "languages": languagesController.text.trim(),
-        "lookingFor": selectedLookingFor ?? "",
-        "religion": selectedReligion ?? "",
-        "smoking": selectedSmoking ?? "",
-        "drinking": selectedDrinking ?? "",
-        "workout": selectedWorkout ?? "",
+        "lookingFor": lookingFor,
+        "religion": religion,
+        "motherTongue": motherTongue,
+        "languages": [if (motherTongue.isNotEmpty) motherTongue, ...languages],
+        "smoking": smoking,
+        "drinking": drinking,
+        "workout": workout,
+        "diet": diet,
+        "familyPlans": familyPlans,
+        "personality": personality,
         "interests": selectedInterests,
         "hobbies": selectedHobbies,
         "prompts": userPrompts,
       });
-      setState(() => isLoading = false);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text("Profile updated ✅"),
-            backgroundColor: AppColors.primary,
-          ),
-        );
-        Navigator.pop(context);
-      }
+      if (!mounted) return;
+      setState(() => isSaving = false);
+      _toast("Profile updated");
+      Navigator.pop(context);
     } catch (e) {
-      setState(() => isLoading = false);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text("Error: $e")),
-        );
-      }
+      if (!mounted) return;
+      setState(() => isSaving = false);
+      _toast("Couldn't save: $e");
     }
   }
 
+  void _toast(String msg) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  // ── Pickers ───────────────────────────────────────────────────────────
+
+  Future<void> _sheet(String title, Widget Function(StateSetter setSheet) body) {
+    return showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.background(context),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.85),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(22, 12, 22, 22),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                          color: AppColors.divider(context), borderRadius: BorderRadius.circular(4)),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  Text(title, style: AppType.serif(context, size: 26)),
+                  const SizedBox(height: 18),
+                  body(setSheet),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _pickOne(String title, List<ProfileOption> options, String current, ValueChanged<String> onPick) {
+    _sheet(
+      title,
+      (_) => SparkChoiceWrap(
+        options: options.map((o) => o.value).toList(),
+        emojis: {for (final o in options) o.value: o.emoji},
+        isSelected: (o) => o == current,
+        onTap: (o) {
+          setState(() => onPick(o));
+          Navigator.pop(context);
+        },
+      ),
+    );
+  }
+
+  void _pickHeight() {
+    var value = heightCm > 0 ? heightCm : 170;
+    _sheet("Height", (setSheet) {
+      final inches = (value / 2.54).round();
+      return Column(
+        children: [
+          Text("${inches ~/ 12}′ ${inches % 12}″", style: AppType.serif(context, size: 44)),
+          Text("$value cm", style: AppType.sans(context, size: 14, color: AppColors.textSecondary(context))),
+          Slider(
+            value: value.toDouble(),
+            min: ProfileOptions.minHeightCm.toDouble(),
+            max: ProfileOptions.maxHeightCm.toDouble(),
+            divisions: ProfileOptions.maxHeightCm - ProfileOptions.minHeightCm,
+            activeColor: AppColors.cta(context),
+            inactiveColor: AppColors.surfaceAlt(context),
+            onChanged: (v) {
+              HapticFeedback.selectionClick();
+              setSheet(() => value = v.round());
+            },
+          ),
+          const SizedBox(height: 8),
+          _sheetDone(() => setState(() => heightCm = value)),
+        ],
+      );
+    });
+  }
+
+  void _pickLanguages() {
+    var mother = motherTongue;
+    final others = {...languages};
+    _sheet("Languages", (setSheet) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text("MOTHER TONGUE", style: AppType.eyebrow(context)),
+          const SizedBox(height: 10),
+          SparkChoiceWrap(
+            options: ProfileOptions.languages,
+            dense: true,
+            isSelected: (l) => l == mother,
+            onTap: (l) => setSheet(() {
+              mother = l;
+              others.remove(l);
+            }),
+          ),
+          const SizedBox(height: 22),
+          Text("ALSO SPEAK", style: AppType.eyebrow(context)),
+          const SizedBox(height: 10),
+          SparkChoiceWrap(
+            options: ProfileOptions.languages.where((l) => l != mother).toList(),
+            dense: true,
+            isSelected: others.contains,
+            onTap: (l) => setSheet(() => others.contains(l) ? others.remove(l) : others.add(l)),
+          ),
+          const SizedBox(height: 20),
+          _sheetDone(() => setState(() {
+                motherTongue = mother;
+                languages = others.toList();
+              })),
+        ],
+      );
+    });
+  }
+
+  void _pickPersonality() {
+    final picked = [...personality];
+    _sheet("Personality", (setSheet) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text("Pick up to 4", style: AppType.sans(context, size: 13.5, color: AppColors.textSecondary(context))),
+          const SizedBox(height: 14),
+          SparkChoiceWrap(
+            options: ProfileOptions.personality.map((o) => o.value).toList(),
+            emojis: {for (final o in ProfileOptions.personality) o.value: o.emoji},
+            isSelected: picked.contains,
+            onTap: (p) => setSheet(() {
+              if (picked.contains(p)) {
+                picked.remove(p);
+              } else if (picked.length < 4) {
+                picked.add(p);
+              }
+            }),
+          ),
+          const SizedBox(height: 20),
+          _sheetDone(() => setState(() => personality = picked)),
+        ],
+      );
+    });
+  }
+
+  Widget _sheetDone(VoidCallback apply) {
+    return SizedBox(
+      width: double.infinity,
+      height: 52,
+      child: FilledButton(
+        onPressed: () {
+          apply();
+          Navigator.pop(context);
+        },
+        style: FilledButton.styleFrom(
+          backgroundColor: AppColors.cta(context),
+          foregroundColor: AppColors.onCta(context),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        ),
+        child: const Text("Done"),
+      ),
+    );
+  }
+
+  // ── Build ─────────────────────────────────────────────────────────────
+
   @override
   Widget build(BuildContext context) {
+    final langs = [if (motherTongue.isNotEmpty) motherTongue, ...languages];
     return Scaffold(
       backgroundColor: AppColors.background(context),
       appBar: AppBar(
-        title: Text("Edit Profile",
-            style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.textPrimary(context))),
-        backgroundColor: AppColors.surface(context),
+        title: Text("Edit profile", style: AppType.serif(context, size: 24, italic: true)),
+        backgroundColor: AppColors.background(context),
         foregroundColor: AppColors.textPrimary(context),
         elevation: 0,
-        automaticallyImplyLeading: true,
+        actions: [
+          TextButton(
+            onPressed: isSaving ? null : saveProfile,
+            child: isSaving
+                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                : Text("Save",
+                    style: AppType.sans(context, size: 15.5, weight: FontWeight.w700)),
+          ),
+          const SizedBox(width: 8),
+        ],
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _buildPhotoStrip(),
-            const SizedBox(height: 24),
-            const Text("Basic Info", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 14),
+            const SizedBox(height: 28),
+            _eyebrow("About you"),
             _buildField("Name", nameController),
             const SizedBox(height: 14),
-            _buildField("Age", ageController,
-                type: TextInputType.number),
-            const SizedBox(height: 14),
-            _buildField("Height (e.g. 170 cm)", heightController),
+            _buildField("Age", ageController, type: TextInputType.number),
             const SizedBox(height: 14),
             _buildLocationField(),
             const SizedBox(height: 14),
-            _buildDropdown("Gender", selectedGender, genderOptions,
-                (v) => setState(() => selectedGender = v)),
+            _buildDropdown("Gender", selectedGender, genderOptions, (v) => setState(() => selectedGender = v)),
             const SizedBox(height: 14),
-            _buildDropdown("I'm looking for", selectedLookingFor,
-                lookingForOptions,
-                (v) => setState(() => selectedLookingFor = v)),
+            _buildField("Bio", bioController, maxLines: 4),
+            const SizedBox(height: 28),
+
+            _eyebrow("Relationship"),
+            _detailGroup([
+              _detailRow(Icons.favorite_outline_rounded, "Looking for", lookingFor,
+                  () => _pickOne("What brings you here?", ProfileOptions.goals, lookingFor, (v) => lookingFor = v)),
+              _detailRow(Icons.child_friendly_outlined, "Family plans", familyPlans,
+                  () => _pickOne("Family plans", ProfileOptions.familyPlans, familyPlans, (v) => familyPlans = v)),
+            ]),
+            const SizedBox(height: 28),
+
+            _eyebrow("Basics"),
+            _detailGroup([
+              _detailRow(Icons.straighten_rounded, "Height", ProfileOptions.formatHeight(heightCm), _pickHeight),
+              _detailRow(Icons.school_outlined, "Education", educationLevel,
+                  () => _pickOne("Highest education", ProfileOptions.educationLevels, educationLevel,
+                      (v) => educationLevel = v)),
+              _detailRow(Icons.self_improvement_rounded, "Religion", religion,
+                  () => _pickOne("Religion", ProfileOptions.religions, religion, (v) => religion = v)),
+              _detailRow(Icons.translate_rounded, "Languages", langs.join(", "), _pickLanguages),
+            ]),
             const SizedBox(height: 14),
-            _buildDropdown("Religion", selectedReligion,
-                religionOptions,
-                (v) => setState(() => selectedReligion = v)),
+            _buildField("College or university (optional)", educationController),
             const SizedBox(height: 14),
-            _buildDropdown("Smoking", selectedSmoking,
-                smokingOptions,
-                (v) => setState(() => selectedSmoking = v)),
-            const SizedBox(height: 14),
-            _buildField("Bio", bioController, maxLines: 3),
-            const SizedBox(height: 20),
-            const Text("My Interests",
-                style: TextStyle(
-                    fontSize: 16, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 4),
-            Text("Select up to 6",
-                style:
-                    TextStyle(color: AppColors.textSecondary(context), fontSize: 13)),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: allInterests.map((interest) {
-                final selected =
-                    selectedInterests.contains(interest);
-                return GestureDetector(
-                  onTap: () {
-                    setState(() {
-                      if (selected) {
-                        selectedInterests.remove(interest);
-                      } else if (selectedInterests.length < 6) {
-                        selectedInterests.add(interest);
-                      }
-                    });
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: selected
-                          ? AppColors.themePrimary(context)
-                          : AppColors.surfaceAlt(context),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: selected
-                            ? AppColors.themePrimary(context)
-                            : AppColors.divider(context),
-                      ),
-                    ),
-                    child: Text(
-                      interest,
-                      style: TextStyle(
-                        color: selected
-                            ? Colors.white
-                            : AppColors.textPrimary(context),
-                        fontSize: 13,
-                      ),
-                    ),
-                  ),
-                );
-              }).toList(),
-            ),
-            const SizedBox(height: 20),
-            const Text("My Hobbies",
-                style: TextStyle(
-                    fontSize: 16, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 4),
-            Text("Select up to 6",
-                style:
-                    TextStyle(color: AppColors.textSecondary(context), fontSize: 13)),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: allHobbies.map((hobby) {
-                final selected =
-                    selectedHobbies.contains(hobby);
-                return GestureDetector(
-                  onTap: () {
-                    setState(() {
-                      if (selected) {
-                        selectedHobbies.remove(hobby);
-                      } else if (selectedHobbies.length < 6) {
-                        selectedHobbies.add(hobby);
-                      }
-                    });
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: selected
-                          ? AppColors.themePrimary(context)
-                          : AppColors.surfaceAlt(context),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: selected
-                            ? AppColors.themePrimary(context)
-                            : AppColors.divider(context),
-                      ),
-                    ),
-                    child: Text(
-                      hobby,
-                      style: TextStyle(
-                        color: selected
-                            ? Colors.white
-                            : AppColors.textPrimary(context),
-                        fontSize: 13,
-                      ),
-                    ),
-                  ),
-                );
-              }).toList(),
-            ),
-            const SizedBox(height: 24),
-            const Text("Additional Details",
-                style: TextStyle(
-                    fontSize: 16, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 14),
-            _buildField("Education (e.g. B.S. in Computer Science)", educationController),
-            const SizedBox(height: 14),
-            _buildField("Occupation (e.g. Software Engineer)", occupationController),
-            const SizedBox(height: 14),
-            _buildField("Languages (e.g. English, Spanish)", languagesController),
-            const SizedBox(height: 14),
-            _buildDropdown("Drinking", selectedDrinking,
-                drinkingOptions,
-                (v) => setState(() => selectedDrinking = v)),
-            const SizedBox(height: 14),
-            _buildDropdown("Workout", selectedWorkout,
-                workoutOptions,
-                (v) => setState(() => selectedWorkout = v)),
+            _buildField("Job title (optional)", occupationController),
+            const SizedBox(height: 28),
+
+            _eyebrow("Lifestyle"),
+            _detailGroup([
+              _detailRow(Icons.smoke_free_rounded, "Smoking", smoking,
+                  () => _pickOne("Do you smoke?", ProfileOptions.smoking, smoking, (v) => smoking = v)),
+              _detailRow(Icons.local_bar_outlined, "Drinking", drinking,
+                  () => _pickOne("Do you drink?", ProfileOptions.drinking, drinking, (v) => drinking = v)),
+              _detailRow(Icons.fitness_center_rounded, "Workout", workout,
+                  () => _pickOne("How often do you work out?", ProfileOptions.workout, workout, (v) => workout = v)),
+              _detailRow(Icons.restaurant_rounded, "Diet", diet,
+                  () => _pickOne("What do you eat?", ProfileOptions.diet, diet, (v) => diet = v)),
+              _detailRow(Icons.emoji_emotions_outlined, "Personality", personality.join(", "), _pickPersonality),
+            ]),
+            const SizedBox(height: 28),
+
+            _eyebrow("Interests · up to 6"),
+            _chipPicker(allInterests, selectedInterests),
+            const SizedBox(height: 28),
+            _eyebrow("Hobbies · up to 6"),
+            _chipPicker(allHobbies, selectedHobbies),
             const SizedBox(height: 32),
             _buildPromptsSection(),
             const SizedBox(height: 32),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                minimumSize: const Size(double.infinity, 54),
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14)),
+            SizedBox(
+              width: double.infinity,
+              height: 56,
+              child: FilledButton(
+                onPressed: isSaving ? null : saveProfile,
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.cta(context),
+                  foregroundColor: AppColors.onCta(context),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                ),
+                child: isSaving
+                    ? SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(strokeWidth: 2.4, color: AppColors.onCta(context)))
+                    : const Text("Save changes", style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
               ),
-              onPressed: isLoading ? null : saveProfile,
-              child: isLoading
-                  ? const CircularProgressIndicator(
-                      color: Colors.white)
-                  : const Text("Save Changes",
-                      style: TextStyle(fontSize: 16)),
             ),
-            const SizedBox(height: 24),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _eyebrow(String text) => Padding(
+        padding: const EdgeInsets.only(bottom: 12, left: 2),
+        child: Text(text.toUpperCase(), style: AppType.eyebrow(context)),
+      );
+
+  Widget _detailGroup(List<Widget> rows) {
+    return SparkCard(
+      padding: EdgeInsets.zero,
+      child: Column(
+        children: [
+          for (var i = 0; i < rows.length; i++) ...[
+            if (i > 0) Divider(height: 1, indent: 52, color: AppColors.divider(context)),
+            rows[i],
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _detailRow(IconData icon, String label, String value, VoidCallback onTap) {
+    final empty = value.trim().isEmpty;
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+        child: Row(
+          children: [
+            Icon(icon, size: 21, color: AppColors.textSecondary(context)),
+            const SizedBox(width: 15),
+            Text(label, style: AppType.sans(context, size: 15, weight: FontWeight.w500)),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                empty ? "Add" : value,
+                textAlign: TextAlign.right,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppType.sans(context,
+                    size: 14,
+                    weight: empty ? FontWeight.w600 : FontWeight.w400,
+                    color: empty ? AppColors.textPrimary(context) : AppColors.textSecondary(context)),
+              ),
+            ),
+            const SizedBox(width: 4),
+            Icon(Icons.chevron_right_rounded, size: 20, color: AppColors.textTertiary(context)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _chipPicker(List<String> options, List<String> selected) {
+    return SparkChoiceWrap(
+      options: options,
+      dense: true,
+      isSelected: selected.contains,
+      onTap: (o) => setState(() {
+        if (selected.contains(o)) {
+          selected.remove(o);
+        } else if (selected.length < 6) {
+          selected.add(o);
+        } else {
+          _toast("You can pick up to 6");
+        }
+      }),
     );
   }
 
@@ -452,7 +599,7 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
               decoration: BoxDecoration(
                 color: AppColors.primaryLight,
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.primary.withOpacity(0.4)),
+                border: Border.all(color: AppColors.primary.withValues(alpha: 0.4)),
               ),
               child: const Center(
                 child: Column(
@@ -492,7 +639,7 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
                       decoration: BoxDecoration(
                         color: AppColors.primaryLight,
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: AppColors.primary.withOpacity(0.4)),
+                        border: Border.all(color: AppColors.primary.withValues(alpha: 0.4)),
                       ),
                       child: const Icon(Icons.add, color: AppColors.primary, size: 26),
                     ),
@@ -652,10 +799,10 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
                 decoration: BoxDecoration(
                   color: AppColors.surface(context),
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.themePrimary(context).withOpacity(0.3)),
+                  border: Border.all(color: AppColors.themePrimary(context).withValues(alpha: 0.3)),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withOpacity(0.02),
+                      color: Colors.black.withValues(alpha: 0.02),
                       blurRadius: 4,
                       offset: const Offset(0, 2),
                     ),
@@ -770,7 +917,6 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
                           Navigator.pop(ctx);
                         },
                         style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.primary,
                             padding: const EdgeInsets.symmetric(vertical: 16),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
                         child: const Text("Save Prompt"),

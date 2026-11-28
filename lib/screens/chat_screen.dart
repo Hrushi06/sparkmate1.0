@@ -1,20 +1,29 @@
-import 'package:flutter/material.dart';
-import 'package:sparkmate/theme/app_colors.dart';
+import 'dart:io';
+
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:sparkmate/services/match_service.dart';
-import 'package:cached_network_image/cached_network_image.dart';
-import 'package:sparkmate/services/ai_service.dart';
-import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:firebase_storage/firebase_storage.dart';
+import 'package:sparkmate/widgets/pulse_widgets.dart';
+import 'package:sparkmate/screens/call_screen.dart';
+import 'package:sparkmate/screens/profile_detail_screen.dart';
 import 'package:sparkmate/screens/report_screen.dart';
-import 'package:giphy_get/giphy_get.dart';
+import 'package:sparkmate/services/chat_service.dart';
+import 'package:sparkmate/services/match_service.dart';
+import 'package:sparkmate/theme/app_colors.dart';
+import 'package:sparkmate/theme/app_type.dart';
+import 'package:sparkmate/widgets/chat/chat_input_bar.dart';
+import 'package:sparkmate/widgets/chat/voice_message_player.dart';
 
 class ChatScreen extends StatefulWidget {
   final String otherUserId;
   final String otherUserName;
   final String? otherUserPhoto;
+
+  /// Who the open chat is with, so notifications for it are skipped.
+  static String? activeChatUserId;
 
   const ChatScreen({
     super.key,
@@ -28,593 +37,592 @@ class ChatScreen extends StatefulWidget {
 }
 
 class _ChatScreenState extends State<ChatScreen> {
-  final controller = TextEditingController();
-  final currentUser = FirebaseAuth.instance.currentUser!;
-  final ScrollController _scrollController = ScrollController();
-  bool isTyping = false;
-  bool _isGeneratingIcebreaker = false;
-  bool _isGeneratingMeetup = false;
-  bool _isUploadingImage = false;
-  bool _isPremium = false;
-  Map<String, dynamic>? _replyingTo; // { 'id': msgId, 'text': text, 'sender': uid }
+  final _controller = TextEditingController();
+  final _focus = FocusNode();
+  final _myUid = FirebaseAuth.instance.currentUser!.uid;
+  late final ChatService _chat = ChatService(_myUid, widget.otherUserId);
 
-  String get chatId {
-    final ids = [currentUser.uid, widget.otherUserId]..sort();
-    return ids.join("_");
-  }
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _messages = _chat.messages();
+  late final Stream<DocumentSnapshot<Map<String, dynamic>>> _chatDoc = _chat.chatDoc();
+  // Separate listener for the pinned Daily Pulse card.
+  late final Stream<DocumentSnapshot<Map<String, dynamic>>> _pulseDoc = _chat.chatDoc();
+  late final Stream<DocumentSnapshot<Map<String, dynamic>>> _otherUser = FirebaseFirestore
+      .instance
+      .collection('users')
+      .doc(widget.otherUserId)
+      .snapshots();
+
+  bool _isPremium = false;
+  int _uploads = 0;
+  Map<String, dynamic>? _replyingTo; // {id, text, sender}
+  final Set<String> _seenRequested = {};
 
   @override
   void initState() {
     super.initState();
-    markMessagesAsSeen();
-    controller.addListener(_onTyping);
-    
-    FirebaseFirestore.instance.collection("users").doc(currentUser.uid).get().then((doc) {
+    ChatScreen.activeChatUserId = widget.otherUserId;
+    FirebaseFirestore.instance.collection('users').doc(_myUid).get().then((doc) {
       if (mounted) setState(() => _isPremium = doc.data()?['isPremium'] == true);
     });
-    
-    // Fix 9: Scroll to bottom after frame
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _scrollToBottom();
-    });
-  }
-  
-  void _scrollToBottom() {
-    if (_scrollController.hasClients) {
-      _scrollController.animateTo(
-        _scrollController.position.maxScrollExtent,
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeOut,
-      );
-    }
   }
 
   @override
   void dispose() {
-    controller.removeListener(_onTyping);
-    controller.dispose();
-    _scrollController.dispose();
-    _stopTyping();
+    if (ChatScreen.activeChatUserId == widget.otherUserId) {
+      ChatScreen.activeChatUserId = null;
+    }
+    _chat.dispose();
+    _controller.dispose();
+    _focus.dispose();
     super.dispose();
   }
 
-  void _onTyping() {
-    FirebaseFirestore.instance.collection("chats").doc(chatId).update({
-      "typing_${currentUser.uid}": controller.text.isNotEmpty,
-    });
-  }
+  // ── Sending ──────────────────────────────────────────────────────────
 
-  void _stopTyping() {
-    FirebaseFirestore.instance
-        .collection("chats")
-        .doc(chatId)
-        .set({
-      "typing_${currentUser.uid}": false,
-    }, SetOptions(merge: true));
-  }
-
-  Future<void> _pickAndSendImage() async {
-    final picker = ImagePicker();
-    final pickedFile = await picker.pickImage(source: ImageSource.gallery, imageQuality: 70);
-    
-    if (pickedFile != null) {
-      setState(() => _isUploadingImage = true);
-      try {
-        final file = File(pickedFile.path);
-        final storageRef = FirebaseStorage.instance
-            .ref()
-            .child('chats')
-            .child(chatId)
-            .child('${DateTime.now().millisecondsSinceEpoch}.jpg');
-
-        await storageRef.putFile(
-            file, SettableMetadata(contentType: 'image/jpeg'));
-        final downloadUrl = await storageRef.getDownloadURL();
-        
-        await FirebaseFirestore.instance
-            .collection("chats")
-            .doc(chatId)
-            .collection("messages")
-            .add({
-          "senderId": currentUser.uid,
-          "text": "", 
-          "imageUrl": downloadUrl,
-          "type": "image",
-          "timestamp": FieldValue.serverTimestamp(),
-          "seen": false,
-        });
-
-        await FirebaseFirestore.instance
-            .collection("chats")
-            .doc(chatId)
-            .update({
-          "lastMessage": "📷 Image",
-          "lastMessageTime": FieldValue.serverTimestamp(),
-          "typing_${currentUser.uid}": false,
-        });
-      } catch (e) {
-        debugPrint("Image upload error: $e");
-      }
-      if (mounted) setState(() => _isUploadingImage = false);
+  Future<void> _sendText(String text) async {
+    final reply = _replyingTo;
+    _controller.clear();
+    setState(() => _replyingTo = null);
+    _chat.onTextChanged('');
+    try {
+      await _chat.sendText(text, replyTo: reply);
+    } catch (e) {
+      _toast("Message not sent. Check your connection.");
+      // Give the text back so it isn't lost.
+      if (_controller.text.isEmpty) _controller.text = text;
     }
   }
 
-  Future<void> _pickAndSendGif() async {
-    GiphyGif? gif = await GiphyGet.getGif(
-      context: context,
-      apiKey: "pLURtNl5B4lNWnQssR2kK3D1x9uA5sA7", // Placeholder or public key
-      lang: GiphyLanguage.english,
-      randomID: currentUser.uid, 
-      tabColor: AppColors.themePrimary(context),
+  Future<void> _pickImage(ImageSource source) async {
+    final picked = await ImagePicker().pickImage(
+      source: source,
+      imageQuality: 75,
+      maxWidth: 1600,
+      maxHeight: 1600,
     );
+    if (picked == null) return;
+    await _upload(() => _chat.sendImage(File(picked.path), replyTo: _takeReply()),
+        "Photo couldn't be sent.");
+  }
 
-    if (gif != null && gif.images?.original?.url != null) {
-      final gifUrl = gif.images!.original!.url;
-      await FirebaseFirestore.instance
-          .collection("chats")
-          .doc(chatId)
-          .collection("messages")
-          .add({
-        "senderId": currentUser.uid,
-        "text": "",
-        "imageUrl": gifUrl,
-        "type": "gif",
-        "timestamp": FieldValue.serverTimestamp(),
-        "seen": false,
-      });
+  Future<void> _sendVoice(File file, Duration duration) => _upload(
+        () => _chat.sendVoice(file, duration, replyTo: _takeReply()),
+        "Voice message couldn't be sent.",
+      );
 
-      await FirebaseFirestore.instance
-          .collection("chats")
-          .doc(chatId)
-          .update({
-        "lastMessage": "🎬 GIF",
-        "lastMessageTime": FieldValue.serverTimestamp(),
-        "typing_${currentUser.uid}": false,
-      });
-      _scrollToBottom();
+  Map<String, dynamic>? _takeReply() {
+    final r = _replyingTo;
+    if (r != null) setState(() => _replyingTo = null);
+    return r;
+  }
+
+  Future<void> _upload(Future<void> Function() job, String error) async {
+    setState(() => _uploads++);
+    try {
+      await job();
+    } catch (e) {
+      debugPrint('Chat upload failed: $e');
+      _toast(error);
+    } finally {
+      if (mounted) setState(() => _uploads--);
     }
   }
 
-  Future<void> markMessagesAsSeen() async {
-    final messages = await FirebaseFirestore.instance
-        .collection("chats")
-        .doc(chatId)
-        .collection("messages")
-        .where("senderId", isEqualTo: widget.otherUserId)
-        .where("seen", isEqualTo: false)
-        .get();
-
-    for (var doc in messages.docs) {
-      doc.reference.update({"seen": true});
-    }
+  void _toast(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
-  void sendMessage() async {
-    if (controller.text.trim().isEmpty) return;
+  // ── Read receipts ────────────────────────────────────────────────────
 
-    final text = controller.text.trim();
-    controller.clear();
-      // Fix 16: Dismiss keyboard on send
-      FocusScope.of(context).unfocus();
-    _stopTyping();
-
-    await FirebaseFirestore.instance
-        .collection("chats")
-        .doc(chatId)
-        .collection("messages")
-        .add({
-      "senderId": currentUser.uid,
-      "text": text,
-      "timestamp": FieldValue.serverTimestamp(),
-      "seen": false,
-      if (_replyingTo != null) "replyTo": _replyingTo,
-    });
-    
-    setState(() {
-      _replyingTo = null;
-    });
-
-    // Scroll to bottom
-    Future.delayed(const Duration(milliseconds: 100), () {
-      if (_scrollController.hasClients) {
-        _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeOut,
-        );
+  void _markSeen(List<QueryDocumentSnapshot<Map<String, dynamic>>> docs) {
+    final refs = <DocumentReference>[];
+    for (final d in docs) {
+      final data = d.data();
+      if (data['senderId'] == widget.otherUserId &&
+          data['seen'] != true &&
+          _seenRequested.add(d.id)) {
+        refs.add(d.reference);
       }
-    });
-
-    // The push notification is sent by the onNewMessage Cloud Function.
+    }
+    if (refs.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _chat.markSeen(refs));
+    }
   }
+
+  // ── Navigation ───────────────────────────────────────────────────────
+
+  Future<void> _openProfile() async {
+    try {
+      final doc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(widget.otherUserId)
+          .get();
+      final data = doc.data();
+      if (data == null || !mounted) return;
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ProfileDetailScreen(
+            user: {...data, 'uid': doc.id},
+            showActions: false,
+          ),
+        ),
+      );
+    } catch (_) {
+      _toast("Couldn't open profile.");
+    }
+  }
+
+  void _startCall(String name, String? photo) {
+    if (CallScreen.inCall) return;
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => CallScreen.outgoing(
+          otherUserId: widget.otherUserId,
+          otherName: name,
+          otherPhoto: photo,
+        ),
+      ),
+    );
+  }
+
+  // ── Build ────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.background(context),
-      appBar: AppBar(
-        backgroundColor: AppColors.surface(context),
-        elevation: 0,
-        leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: AppColors.textPrimary(context)),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: Row(
-          children: [
-            CircleAvatar(
-              radius: 20,
-              backgroundColor: AppColors.themePrimaryLight(context),
-              backgroundImage: widget.otherUserPhoto != null
-                  ? NetworkImage(widget.otherUserPhoto!)
-                  : null,
-              child: widget.otherUserPhoto == null
-                  ? Text(
-                      widget.otherUserName[0].toUpperCase(),
-                      style: TextStyle(
-                          color: AppColors.themePrimary(context),
-                          fontWeight: FontWeight.bold),
-                    )
-                  : null,
-            ),
-            const SizedBox(width: 10),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Text(
-                      widget.otherUserName,
-                      style: TextStyle(
-                        color: AppColors.textPrimary(context),
-                        fontWeight: FontWeight.bold,
-                        fontSize: 16,
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    FutureBuilder<DocumentSnapshot>(
-                      future: FirebaseFirestore.instance.collection("users").doc(widget.otherUserId).get(),
-                      builder: (context, snapshot) {
-                        if (snapshot.hasData && snapshot.data?.data() != null) {
-                          final data = snapshot.data!.data() as Map<String, dynamic>;
-                          if (data['verificationStatus'] == 'verified') {
-                            return const Icon(Icons.verified, color: AppColors.verified, size: 16);
-                          }
-                        }
-                        return const SizedBox();
-                      },
-                    ),
-                  ],
-                ),
-                // Typing indicator
-                StreamBuilder<DocumentSnapshot>(
-                  stream: FirebaseFirestore.instance
-                      .collection("chats")
-                      .doc(chatId)
-                      .snapshots(),
-                  builder: (context, snap) {
-                    if (!snap.hasData) return const SizedBox();
-                    final data = snap.data?.data()
-                        as Map<String, dynamic>?;
-                    final isOtherTyping = data?[
-                            "typing_${widget.otherUserId}"] ==
-                        true;
-                    return isOtherTyping
-                        ? Text(
-                            "typing...",
-                            style: TextStyle(
-                                color: AppColors.themePrimary(context),
-                                fontSize: 12),
-                          )
-                        : const Text(
-                            "online",
-                            style: TextStyle(
-                                color: AppColors.success, fontSize: 12),
-                          );
-                  },
-                ),
-              ],
-            ),
-          ],
-        ),
-        actions: [
-          PopupMenuButton<String>(
-            icon: Icon(Icons.more_vert, color: AppColors.textPrimary(context)),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-            onSelected: (value) async {
-              if (value == 'unmatch') _confirmUnmatch();
-              if (value == 'block') _confirmBlock();
-              if (value == 'report') {
-                final result = await Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => ReportScreen(
-                      reportedUserId: widget.otherUserId,
-                      reportedUserName: widget.otherUserName,
-                    ),
-                  ),
-                );
-                if (result == "blocked" && mounted) {
-                  Navigator.pop(context);
-                }
-              }
-            },
-            itemBuilder: (_) => [
-              const PopupMenuItem(
-                value: 'unmatch',
-                child: Row(
-                  children: [
-                    Icon(Icons.heart_broken, color: AppColors.warning, size: 20),
-                    SizedBox(width: 10),
-                    Text('Unmatch'),
-                  ],
-                ),
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: _otherUser,
+      builder: (context, userSnap) {
+        final other = userSnap.data?.data() ?? const {};
+        final name = (other['name'] as String?)?.trim().isNotEmpty == true
+            ? other['name'] as String
+            : widget.otherUserName;
+        final photo = (other['photoUrl'] as String?)?.isNotEmpty == true
+            ? other['photoUrl'] as String
+            : widget.otherUserPhoto;
+
+        return Scaffold(
+          backgroundColor: AppColors.background(context),
+          appBar: _appBar(name, photo, other),
+          body: Column(
+            children: [
+              _pulseBanner(name),
+              Expanded(child: _messageList()),
+              if (_replyingTo != null) _replyBanner(),
+              ChatInputBar(
+                controller: _controller,
+                focusNode: _focus,
+                busy: _uploads > 0,
+                onChanged: _chat.onTextChanged,
+                onSendText: _sendText,
+                onPickImage: _pickImage,
+                onSendVoice: _sendVoice,
               ),
-              const PopupMenuItem(
-                value: 'block',
-                child: Row(
-                  children: [
-                    Icon(Icons.block, color: AppColors.error, size: 20),
-                    SizedBox(width: 10),
-                    Text('Block User', style: TextStyle(color: AppColors.error)),
-                  ],
-                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  PreferredSizeWidget _appBar(String name, String? photo, Map<String, dynamic> other) {
+    final verified = other['verificationStatus'] == 'verified';
+    return AppBar(
+      backgroundColor: AppColors.surface(context),
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      titleSpacing: 0,
+      leading: IconButton(
+        icon: Icon(Icons.arrow_back, color: AppColors.textPrimary(context)),
+        onPressed: () => Navigator.pop(context),
+      ),
+      title: InkWell(
+        onTap: _openProfile,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(
+            children: [
+              CircleAvatar(
+                radius: 20,
+                backgroundColor: AppColors.themePrimaryLight(context),
+                backgroundImage: (photo != null && photo.isNotEmpty)
+                    ? CachedNetworkImageProvider(photo)
+                    : null,
+                child: (photo == null || photo.isEmpty)
+                    ? Text(
+                        name.isNotEmpty ? name[0].toUpperCase() : '?',
+                        style: TextStyle(
+                            color: AppColors.themePrimary(context),
+                            fontWeight: FontWeight.bold),
+                      )
+                    : null,
               ),
-              const PopupMenuItem(
-                value: 'report',
-                child: Row(
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.flag_outlined, color: AppColors.error, size: 20),
-                    SizedBox(width: 10),
-                    Text('Report User', style: TextStyle(color: AppColors.error)),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppType.serif(context, size: 19, weight: FontWeight.w500),
+                          ),
+                        ),
+                        if (verified) ...[
+                          const SizedBox(width: 4),
+                          const Icon(Icons.verified, color: AppColors.verified, size: 16),
+                        ],
+                      ],
+                    ),
+                    _presenceLine(other),
                   ],
                 ),
               ),
             ],
           ),
-        ],
+        ),
       ),
-      body: Column(
-        children: [
-          Expanded(
-            child: StreamBuilder<QuerySnapshot>(
-              stream: FirebaseFirestore.instance
-                  .collection("chats")
-                  .doc(chatId)
-                  .collection("messages")
-                  .orderBy("timestamp")
-                  .snapshots(),
-              builder: (context, snapshot) {
-                if (!snapshot.hasData) {
-                  return Center(
-                      child: CircularProgressIndicator(
-                          color: AppColors.themePrimary(context)));
-                }
-
-                final messages = snapshot.data!.docs;
-
-                // Auto mark seen
-                markMessagesAsSeen();
-
-                return _buildMessageList(messages);
-              },
+      actions: [
+        IconButton(
+          tooltip: 'Voice call',
+          icon: Icon(Icons.call_outlined, color: AppColors.textPrimary(context)),
+          onPressed: () => _startCall(name, photo),
+        ),
+        PopupMenuButton<String>(
+          icon: Icon(Icons.more_vert, color: AppColors.textPrimary(context)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          onSelected: (value) async {
+            if (value == 'profile') _openProfile();
+            if (value == 'unmatch') _confirmUnmatch();
+            if (value == 'block') _confirmBlock();
+            if (value == 'report') {
+              final result = await Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => ReportScreen(
+                    reportedUserId: widget.otherUserId,
+                    reportedUserName: name,
+                  ),
+                ),
+              );
+              if (result == "blocked" && mounted) Navigator.pop(context);
+            }
+          },
+          itemBuilder: (_) => const [
+            PopupMenuItem(
+              value: 'profile',
+              child: Row(children: [
+                Icon(Icons.person_outline, size: 20),
+                SizedBox(width: 10),
+                Text('View profile'),
+              ]),
             ),
-          ),
-          _buildInputBar(),
-        ],
-      ),
+            PopupMenuItem(
+              value: 'unmatch',
+              child: Row(children: [
+                Icon(Icons.heart_broken, color: AppColors.warning, size: 20),
+                SizedBox(width: 10),
+                Text('Unmatch'),
+              ]),
+            ),
+            PopupMenuItem(
+              value: 'block',
+              child: Row(children: [
+                Icon(Icons.block, color: AppColors.error, size: 20),
+                SizedBox(width: 10),
+                Text('Block User', style: TextStyle(color: AppColors.error)),
+              ]),
+            ),
+            PopupMenuItem(
+              value: 'report',
+              child: Row(children: [
+                Icon(Icons.flag_outlined, color: AppColors.error, size: 20),
+                SizedBox(width: 10),
+                Text('Report User', style: TextStyle(color: AppColors.error)),
+              ]),
+            ),
+          ],
+        ),
+      ],
     );
   }
 
-
-  Widget _buildMessageList(List<QueryDocumentSnapshot> messages) {
-    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
-    return ListView.builder(
-      controller: _scrollController,
-      padding: const EdgeInsets.all(16),
-      itemCount: messages.length,
-      itemBuilder: (context, index) {
-        final msg = messages[index];
-        final msgData = msg.data() as Map<String, dynamic>;
-        final isLast = index == messages.length - 1;
-        
-        return _buildMessage(msgData, msg.id, isLast);
+  /// "typing…", "online", "active 5m ago" or nothing.
+  Widget _presenceLine(Map<String, dynamic> other) {
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: _chatDoc,
+      builder: (context, snap) {
+        final typing = snap.data?.data()?['typing_${widget.otherUserId}'] == true;
+        String? label;
+        Color color = AppColors.textTertiary(context);
+        if (typing) {
+          label = 'typing…';
+          color = AppColors.themePrimary(context);
+        } else {
+          final last = (other['lastActive'] as Timestamp?)?.toDate();
+          final ago = last == null ? null : DateTime.now().difference(last);
+          if (other['isOnline'] == true && ago != null && ago < const Duration(minutes: 10)) {
+            label = 'online';
+            color = AppColors.success;
+          } else if (ago != null) {
+            label = 'active ${_ago(ago)}';
+          }
+        }
+        if (label == null) return const SizedBox.shrink();
+        return Text(label, style: AppType.sans(context, size: 12, color: color));
       },
     );
   }
 
-  Widget _buildMessage(Map<String, dynamic> data, String msgId, bool isLast) {
-    final isMe = data["senderId"] == currentUser.uid;
-    final text = data["text"] ?? "";
-    final imageUrl = data["imageUrl"] as String?;
-    final msgType = data["type"] ?? "text";
-    final seen = data["seen"] ?? false;
-    final replyTo = data["replyTo"] as Map<String, dynamic>?;
-    
-    final reactions = data["reactions"] as Map<String, dynamic>? ?? {};
-    final hasHeart = reactions.containsValue('❤️');
+  static String _ago(Duration d) {
+    if (d.inMinutes < 1) return 'just now';
+    if (d.inMinutes < 60) return '${d.inMinutes}m ago';
+    if (d.inHours < 24) return '${d.inHours}h ago';
+    if (d.inDays < 7) return '${d.inDays}d ago';
+    return 'a while ago';
+  }
 
-    return Align(
-      alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
-      child: Column(
-        crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-        children: [
-          GestureDetector(
-            onLongPress: () => _showMessageOptions(msgId, data, isMe),
-            onDoubleTap: () async {
-              // Add or remove reaction
-              final myId = currentUser.uid;
-              final currentReaction = reactions[myId];
-              
-              if (currentReaction == '❤️') {
-                reactions.remove(myId);
-              } else {
-                reactions[myId] = '❤️';
-              }
-              
-              await FirebaseFirestore.instance
-                  .collection("chats")
-                  .doc(chatId)
-                  .collection("messages")
-                  .doc(msgId)
-                  .update({"reactions": reactions});
-            },
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Container(
-                  margin: EdgeInsets.only(
-                      top: 4, 
-                      bottom: hasHeart ? 16 : 4, 
-                      left: isMe ? 40 : 4, 
-                      right: isMe ? 4 : 40),
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                  constraints: BoxConstraints(
-                    maxWidth: MediaQuery.of(context).size.width * 0.72,
-                  ),
-                  decoration: BoxDecoration(
-                    color: isMe ? AppColors.themePrimary(context) : AppColors.surface(context),
-                    borderRadius: BorderRadius.only(
-                      topLeft: const Radius.circular(18),
-                      topRight: const Radius.circular(18),
-                      bottomLeft: Radius.circular(isMe ? 18 : 4),
-                      bottomRight: Radius.circular(isMe ? 4 : 18),
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withOpacity(0.06),
-                        blurRadius: 4,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
-                  ),
-                  child: Column(
-                    crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-                    children: [
-                      if (replyTo != null)
-                        Container(
-                          margin: const EdgeInsets.only(bottom: 6),
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: Colors.black.withOpacity(0.1),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            "Replying to: ${replyTo['text']}",
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: isMe ? Colors.white.withOpacity(0.9) : Colors.black87,
-                              fontStyle: FontStyle.italic,
-                            ),
-                          ),
-                        ),
-                      (msgType == 'image' || msgType == 'gif') && imageUrl != null
-                          ? ClipRRect(
-                              borderRadius: BorderRadius.circular(12),
-                              child: CachedNetworkImage(
-                                imageUrl: imageUrl,
-                                width: 200,
-                                fit: BoxFit.cover,
-                                placeholder: (context, url) => Container(
-                                  width: 200,
-                                  height: 200,
-                                  color: AppColors.surfaceAlt(context),
-                                  child: const Center(child: CircularProgressIndicator()),
-                                ),
-                              ),
-                            )
-                          : Text(
-                              text,
-                              style: TextStyle(
-                                color: isMe ? AppColors.lightSurface : AppColors.textPrimary(context),
-                                fontSize: 15,
-                              ),
-                            ),
-                    ],
-                  ),
-                ),
-                if (hasHeart)
-                  Positioned(
-                    bottom: 0,
-                    right: isMe ? null : -10,
-                    left: isMe ? -10 : null,
-                    child: Container(
-                      padding: const EdgeInsets.all(4),
-                      decoration: BoxDecoration(
-                        color: AppColors.surface(context),
-                        shape: BoxShape.circle,
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withOpacity(0.1),
-                            blurRadius: 2,
-                            offset: const Offset(0, 2),
-                          ),
-                        ],
-                      ),
-                      child: const Text('❤️', style: TextStyle(fontSize: 16)),
-                    ),
-                  ),
-              ],
+  // ── Messages ─────────────────────────────────────────────────────────
+
+  /// Chats that started from a Pulse Like keep both answers pinned on top.
+  Widget _pulseBanner(String otherName) {
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: _pulseDoc,
+      builder: (context, snap) {
+        final pulse = snap.data?.data()?['pulse'];
+        if (pulse is! Map) return const SizedBox.shrink();
+        return PulseChatBanner(
+          pulse: Map<String, dynamic>.from(pulse),
+          myUid: _myUid,
+          otherUid: widget.otherUserId,
+          otherName: otherName,
+        );
+      },
+    );
+  }
+
+  Widget _messageList() {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: _messages,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text("Couldn't load messages.",
+                  style: AppType.sans(context, color: AppColors.textSecondary(context))),
             ),
-          ),
-          // Seen indicator (only on the last message if it's from me)
-          if (isMe && isLast)
-            Padding(
-              padding: const EdgeInsets.only(right: 8, bottom: 4),
+          );
+        }
+        if (!snapshot.hasData) {
+          return Center(
+              child: CircularProgressIndicator(color: AppColors.themePrimary(context)));
+        }
+        final docs = snapshot.data!.docs; // newest first
+        _markSeen(docs);
+
+        if (docs.isEmpty) {
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(32),
               child: Text(
-                (_isPremium && seen) ? "✓✓ Read" : "✓ Sent",
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: (_isPremium && seen) ? FontWeight.bold : FontWeight.normal,
-                  color: (_isPremium && seen) ? Colors.blue : AppColors.textTertiary(context),
-                ),
+                "You matched! Say hello 👋",
+                textAlign: TextAlign.center,
+                style: AppType.serif(context, size: 22, color: AppColors.textSecondary(context)),
               ),
             ),
-        ],
+          );
+        }
+
+        // My newest message carries the Sent / Read label.
+        final myLatestIndex = docs.indexWhere((d) => d.data()['senderId'] == _myUid);
+
+        return GestureDetector(
+          onTap: () => FocusScope.of(context).unfocus(),
+          child: ListView.builder(
+            reverse: true,
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+            itemCount: docs.length,
+            itemBuilder: (context, index) {
+              final doc = docs[index];
+              final data = doc.data();
+              final time = (data['timestamp'] as Timestamp?)?.toDate();
+              final olderTime = index + 1 < docs.length
+                  ? (docs[index + 1].data()['timestamp'] as Timestamp?)?.toDate()
+                  : null;
+              final showDay = time != null &&
+                  (index == docs.length - 1 || olderTime == null || !_sameDay(time, olderTime));
+              return Column(
+                key: ValueKey(doc.id),
+                children: [
+                  if (showDay) _dayChip(time),
+                  _MessageBubble(
+                    data: data,
+                    isMe: data['senderId'] == _myUid,
+                    pending: doc.metadata.hasPendingWrites,
+                    myUid: _myUid,
+                    showStatus: index == myLatestIndex,
+                    showReadReceipt: _isPremium,
+                    onLongPress: () => _showMessageOptions(doc.id, data),
+                    onDoubleTap: () => _react(doc.id, data, '❤️'),
+                    onReactionTap: (emoji) => _react(doc.id, data, emoji),
+                    onImageTap: (url) => _openImage(url),
+                  ),
+                ],
+              );
+            },
+          ),
+        );
+      },
+    );
+  }
+
+  static bool _sameDay(DateTime a, DateTime b) =>
+      a.year == b.year && a.month == b.month && a.day == b.day;
+
+  Widget _dayChip(DateTime t) {
+    final now = DateTime.now();
+    String label;
+    if (_sameDay(t, now)) {
+      label = 'Today';
+    } else if (_sameDay(t, now.subtract(const Duration(days: 1)))) {
+      label = 'Yesterday';
+    } else {
+      const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      label = '${t.day} ${months[t.month - 1]}${t.year != now.year ? ' ${t.year}' : ''}';
+    }
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        decoration: BoxDecoration(
+          color: AppColors.surfaceAlt(context),
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Text(label,
+            style: AppType.sans(context, size: 12, color: AppColors.textSecondary(context))),
       ),
     );
   }
 
-  void _showMessageOptions(String msgId, Map<String, dynamic> data, bool isMe) {
+  Future<void> _react(String msgId, Map<String, dynamic> data, String emoji) async {
+    final reactions = Map<String, dynamic>.from(data['reactions'] as Map? ?? {});
+    HapticFeedback.selectionClick();
+    try {
+      await _chat.toggleReaction(msgId, emoji, reactions[_myUid] as String?);
+    } catch (e) {
+      _toast("Couldn't add reaction.");
+    }
+  }
+
+  void _openImage(String url) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          backgroundColor: Colors.black,
+          appBar: AppBar(
+            backgroundColor: Colors.black,
+            foregroundColor: Colors.white,
+            elevation: 0,
+          ),
+          body: Center(
+            child: InteractiveViewer(
+              maxScale: 5,
+              child: CachedNetworkImage(imageUrl: url, fit: BoxFit.contain),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showMessageOptions(String msgId, Map<String, dynamic> data) {
+    final isMe = data['senderId'] == _myUid;
+    final mine = (data['reactions'] as Map?)?[_myUid];
+    final text = (data['text'] as String?) ?? '';
+    HapticFeedback.mediumImpact();
+
     showModalBottomSheet(
       context: context,
+      backgroundColor: AppColors.surface(context),
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (_) => SafeArea(
+      builder: (sheetContext) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 18, 12, 8),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: ChatService.reactionEmojis.map((e) {
+                  final selected = mine == e;
+                  return InkWell(
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: () {
+                      Navigator.pop(sheetContext);
+                      _react(msgId, data, e);
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: selected ? AppColors.themePrimaryLight(context) : null,
+                      ),
+                      child: Text(e, style: const TextStyle(fontSize: 28)),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+            const Divider(),
             ListTile(
-              leading: const Icon(Icons.reply),
+              leading: const Icon(Icons.reply_rounded),
               title: const Text('Reply'),
               onTap: () {
-                Navigator.pop(context);
+                Navigator.pop(sheetContext);
                 setState(() {
                   _replyingTo = {
                     'id': msgId,
-                    'text': data['type'] == 'text' ? data['text'] : (data['type'] == 'gif' ? 'GIF' : 'Image'),
+                    'text': ChatService.previewOf(data),
                     'sender': data['senderId'],
                   };
                 });
-                FocusScope.of(context).requestFocus();
+                _focus.requestFocus();
               },
             ),
+            if (text.isNotEmpty)
+              ListTile(
+                leading: const Icon(Icons.copy_rounded),
+                title: const Text('Copy'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  Clipboard.setData(ClipboardData(text: text));
+                  _toast('Copied');
+                },
+              ),
             if (isMe)
               ListTile(
-                leading: const Icon(Icons.delete, color: AppColors.error),
+                leading: const Icon(Icons.delete_outline, color: AppColors.error),
                 title: const Text('Delete', style: TextStyle(color: AppColors.error)),
                 onTap: () async {
-                  Navigator.pop(context);
-                  await FirebaseFirestore.instance
-                      .collection("chats")
-                      .doc(chatId)
-                      .collection("messages")
-                      .doc(msgId)
-                      .delete();
+                  Navigator.pop(sheetContext);
+                  try {
+                    await _chat.deleteMessage(msgId);
+                  } catch (_) {
+                    _toast("Couldn't delete message.");
+                  }
                 },
               ),
           ],
@@ -623,11 +631,50 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
-  // ── Unmatch confirmation ──────────────────────────────────────
+  Widget _replyBanner() {
+    final r = _replyingTo!;
+    final fromMe = r['sender'] == _myUid;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 8, 4, 8),
+      decoration: BoxDecoration(
+        color: AppColors.surface(context),
+        border: Border(top: BorderSide(color: AppColors.divider(context))),
+      ),
+      child: Row(
+        children: [
+          Container(width: 3, height: 34, color: AppColors.themePrimary(context)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(fromMe ? 'Replying to yourself' : 'Replying to ${widget.otherUserName}',
+                    style: AppType.sans(context,
+                        size: 12, weight: FontWeight.w600, color: AppColors.themePrimary(context))),
+                Text(
+                  '${r['text'] ?? ''}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppType.sans(context, size: 13, color: AppColors.textSecondary(context)),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            icon: Icon(Icons.close, size: 18, color: AppColors.textSecondary(context)),
+            onPressed: () => setState(() => _replyingTo = null),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ── Unmatch / block ──────────────────────────────────────────────────
+
   void _confirmUnmatch() {
     showDialog(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const Text('Unmatch?'),
         content: Text(
@@ -635,38 +682,33 @@ class _ChatScreenState extends State<ChatScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(dialogContext),
             child: const Text('Cancel'),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: AppColors.warning),
             onPressed: () async {
-              Navigator.pop(context); // close dialog
-              await MatchService().unmatchUser(
-                  currentUser.uid, widget.otherUserId);
-              if (mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Unmatched successfully'),
-                    backgroundColor: AppColors.warning,
-                  ),
-                );
-                Navigator.pop(context); // go back from chat
+              Navigator.pop(dialogContext);
+              try {
+                await MatchService().unmatchUser(_myUid, widget.otherUserId);
+                if (!mounted) return;
+                _toast('Unmatched');
+                Navigator.pop(context);
+              } catch (_) {
+                _toast("Couldn't unmatch. Try again.");
               }
             },
-            child: const Text('Unmatch',
-                style: TextStyle(color: Colors.white)),
+            child: const Text('Unmatch', style: TextStyle(color: Colors.white)),
           ),
         ],
       ),
     );
   }
 
-  // ── Block confirmation ───────────────────────────────────────
   void _confirmBlock() {
     showDialog(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const Row(
           children: [
@@ -680,158 +722,233 @@ class _ChatScreenState extends State<ChatScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(dialogContext),
             child: const Text('Cancel'),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: AppColors.error),
             onPressed: () async {
-              Navigator.pop(context); // close dialog
-              await MatchService().blockUser(
-                  currentUser.uid, widget.otherUserId);
-              if (mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text('${widget.otherUserName} has been blocked'),
-                    backgroundColor: AppColors.error,
-                  ),
-                );
-                Navigator.pop(context); // go back from chat
+              Navigator.pop(dialogContext);
+              try {
+                await MatchService().blockUser(_myUid, widget.otherUserId);
+                if (!mounted) return;
+                _toast('${widget.otherUserName} has been blocked');
+                Navigator.pop(context);
+              } catch (_) {
+                _toast("Couldn't block. Try again.");
               }
             },
-            child: const Text('Block',
-                style: TextStyle(color: Colors.white)),
+            child: const Text('Block', style: TextStyle(color: Colors.white)),
           ),
         ],
       ),
     );
   }
+}
 
-  Widget _buildInputBar() {
-    return Column(
-      children: [
-        if (_replyingTo != null)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            color: AppColors.surfaceAlt(context),
+// ═════════════════════════════════════════════════════════════════════════
+
+class _MessageBubble extends StatelessWidget {
+  const _MessageBubble({
+    required this.data,
+    required this.isMe,
+    required this.pending,
+    required this.myUid,
+    required this.showStatus,
+    required this.showReadReceipt,
+    required this.onLongPress,
+    required this.onDoubleTap,
+    required this.onReactionTap,
+    required this.onImageTap,
+  });
+
+  final Map<String, dynamic> data;
+  final bool isMe;
+  final bool pending;
+  final String myUid;
+  final bool showStatus;
+  final bool showReadReceipt;
+  final VoidCallback onLongPress;
+  final VoidCallback onDoubleTap;
+  final ValueChanged<String> onReactionTap;
+  final ValueChanged<String> onImageTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final type = (data['type'] as String?) ?? 'text';
+    final text = (data['text'] as String?) ?? '';
+    final imageUrl = data['imageUrl'] as String?;
+    final audioUrl = data['audioUrl'] as String?;
+    final replyTo = data['replyTo'] as Map?;
+    final reactions = Map<String, dynamic>.from(data['reactions'] as Map? ?? {});
+    final time = (data['timestamp'] as Timestamp?)?.toDate();
+    final seen = data['seen'] == true;
+
+    final bg = isMe ? AppColors.themePrimary(context) : AppColors.surface(context);
+    final fg = isMe ? Colors.white : AppColors.textPrimary(context);
+    final fgMuted = isMe ? Colors.white.withValues(alpha: 0.75) : AppColors.textTertiary(context);
+    final isImage = (type == 'image' || type == 'gif') && imageUrl != null;
+
+    Widget content;
+    if (isImage) {
+      content = GestureDetector(
+        onTap: () => onImageTap(imageUrl),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(14),
+          child: CachedNetworkImage(
+            imageUrl: imageUrl,
+            width: 220,
+            fit: BoxFit.cover,
+            placeholder: (_, __) => Container(
+              width: 220,
+              height: 220,
+              color: AppColors.surfaceAlt(context),
+              child: const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+            ),
+            errorWidget: (_, __, ___) => Container(
+              width: 220,
+              height: 120,
+              color: AppColors.surfaceAlt(context),
+              child: Icon(Icons.broken_image_outlined, color: AppColors.textTertiary(context)),
+            ),
+          ),
+        ),
+      );
+    } else if (type == 'voice' && audioUrl != null) {
+      content = VoiceMessagePlayer(
+        url: audioUrl,
+        duration: Duration(milliseconds: (data['durationMs'] as num? ?? 0).toInt()),
+        color: fg,
+        trackColor: isMe ? Colors.white.withValues(alpha: 0.3) : AppColors.divider(context),
+      );
+    } else {
+      content = Text(text, style: AppType.sans(context, size: 15.5, color: fg, height: 1.35));
+    }
+
+    final timeLabel = time == null
+        ? ''
+        : '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
+
+    final bubble = Container(
+      constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.75),
+      padding: isImage
+          ? const EdgeInsets.all(4)
+          : const EdgeInsets.fromLTRB(14, 9, 14, 7),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.only(
+          topLeft: const Radius.circular(18),
+          topRight: const Radius.circular(18),
+          bottomLeft: Radius.circular(isMe ? 18 : 4),
+          bottomRight: Radius.circular(isMe ? 4 : 18),
+        ),
+        border: isMe ? null : Border.all(color: AppColors.divider(context)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (replyTo != null)
+            Container(
+              margin: EdgeInsets.only(bottom: 6, left: isImage ? 6 : 0, right: isImage ? 6 : 0, top: isImage ? 6 : 0),
+              padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+              decoration: BoxDecoration(
+                color: isMe
+                    ? Colors.black.withValues(alpha: 0.12)
+                    : AppColors.surfaceAlt(context),
+                borderRadius: BorderRadius.circular(8),
+                border: Border(left: BorderSide(color: isMe ? Colors.white : AppColors.themePrimary(context), width: 3)),
+              ),
+              child: Text(
+                '${replyTo['text'] ?? ''}',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: AppType.sans(context, size: 12.5, color: fgMuted),
+              ),
+            ),
+          content,
+          Padding(
+            padding: EdgeInsets.only(top: 3, right: isImage ? 6 : 0, bottom: isImage ? 2 : 0),
             child: Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.reply, size: 16, color: Colors.grey),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    "Replying to: ${_replyingTo!['text']}",
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 13, color: Colors.grey),
-                  ),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.close, size: 16, color: Colors.grey),
-                  onPressed: () => setState(() => _replyingTo = null),
-                ),
+                Text(timeLabel, style: AppType.sans(context, size: 10.5, color: fgMuted)),
+                if (isMe && pending) ...[
+                  const SizedBox(width: 4),
+                  Icon(Icons.schedule_rounded, size: 12, color: fgMuted),
+                ],
               ],
             ),
           ),
-        Container(
-          padding: const EdgeInsets.symmetric(
-          horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: AppColors.surface(context),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.06),
-            blurRadius: 8,
-            offset: const Offset(0, -2),
-          ),
         ],
       ),
-      child: Row(
-        children: [
-          IconButton(
-            icon: _isGeneratingIcebreaker 
-                ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Text("🪄", style: TextStyle(fontSize: 24)),
-            tooltip: "Generate AI Icebreaker",
-            onPressed: _isGeneratingIcebreaker ? null : () async {
-              setState(() => _isGeneratingIcebreaker = true);
-              final text = await AIService.generateIcebreaker(widget.otherUserId);
-              if (text != null && mounted) {
-                controller.text = text;
-              } else if (mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text("Failed to generate icebreaker.")),
-                );
-              }
-              if (mounted) setState(() => _isGeneratingIcebreaker = false);
-            },
-          ),
-          IconButton(
-            icon: _isGeneratingMeetup 
-                ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Text("📍", style: TextStyle(fontSize: 22)),
-            tooltip: "Suggest Meetup",
-            onPressed: _isGeneratingMeetup ? null : () async {
-              setState(() => _isGeneratingMeetup = true);
-              final text = await AIService.generateMeetupSuggestion(widget.otherUserId);
-              if (text != null && mounted) {
-                controller.text = text;
-              } else if (mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text("Failed to suggest meetup.")),
-                );
-              }
-              if (mounted) setState(() => _isGeneratingMeetup = false);
-            },
-          ),
-          IconButton(
-            icon: _isUploadingImage
-                ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))
-                : Icon(Icons.image_outlined, color: AppColors.textSecondary(context)),
-            tooltip: "Send Image",
-            onPressed: _isUploadingImage ? null : _pickAndSendImage,
-          ),
-          IconButton(
-            icon: Icon(Icons.gif_box_outlined, color: AppColors.textSecondary(context)),
-            tooltip: "Send GIF",
-            onPressed: _pickAndSendGif,
-          ),
-          Expanded(
-            child: Container(
-              decoration: BoxDecoration(
-                color: AppColors.inputFill(context),
-                borderRadius: BorderRadius.circular(24),
-              ),
-              child: TextField(
-                controller: controller,
-                decoration: const InputDecoration(
-                  hintText: "Type a message...",
-                  border: InputBorder.none,
-                  contentPadding: EdgeInsets.symmetric(
-                      horizontal: 16, vertical: 10),
+    );
+
+    return Align(
+      alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
+      child: Padding(
+        padding: EdgeInsets.only(top: 3, bottom: 3, left: isMe ? 48 : 0, right: isMe ? 0 : 48),
+        child: Column(
+          crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+          children: [
+            GestureDetector(
+              onLongPress: onLongPress,
+              onDoubleTap: onDoubleTap,
+              child: bubble,
+            ),
+            if (reactions.isNotEmpty) _reactionRow(context, reactions),
+            if (isMe && showStatus && !pending)
+              Padding(
+                padding: const EdgeInsets.only(top: 2, right: 4),
+                child: Text(
+                  (showReadReceipt && seen) ? 'Read' : 'Sent',
+                  style: AppType.sans(
+                    context,
+                    size: 11,
+                    weight: (showReadReceipt && seen) ? FontWeight.w600 : FontWeight.w400,
+                    color: (showReadReceipt && seen)
+                        ? AppColors.themePrimary(context)
+                        : AppColors.textTertiary(context),
+                  ),
                 ),
-                maxLines: null,
               ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          GestureDetector(
-            onTap: sendMessage,
-            child: Container(
-              width: 46,
-              height: 46,
-              decoration: BoxDecoration(
-                color: AppColors.themePrimary(context),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(Icons.send,
-                  color: AppColors.darkBackground, size: 20),
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
-    ),
-      ],
+    );
+  }
+
+  Widget _reactionRow(BuildContext context, Map<String, dynamic> reactions) {
+    final counts = <String, int>{};
+    for (final e in reactions.values) {
+      if (e is String) counts[e] = (counts[e] ?? 0) + 1;
+    }
+    final mine = reactions[myUid];
+    return Transform.translate(
+      offset: const Offset(0, -4),
+      child: Wrap(
+        spacing: 4,
+        children: counts.entries.map((entry) {
+          final selected = mine == entry.key;
+          return GestureDetector(
+            onTap: () => onReactionTap(entry.key),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+              decoration: BoxDecoration(
+                color: selected ? AppColors.themePrimaryLight(context) : AppColors.surface(context),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(
+                  color: selected ? AppColors.themePrimary(context) : AppColors.divider(context),
+                ),
+              ),
+              child: Text(
+                entry.value > 1 ? '${entry.key} ${entry.value}' : entry.key,
+                style: const TextStyle(fontSize: 14),
+              ),
+            ),
+          );
+        }).toList(),
+      ),
     );
   }
 }

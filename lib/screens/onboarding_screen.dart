@@ -17,21 +17,21 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   final List<Map<String, dynamic>> pages = [
     {
-      "gradient": [AppColors.primary, AppColors.primaryDark],
+      "gradient": [const Color(0xFF3A3A3A), const Color(0xFF0D0D0D)],
       "icon": Icons.favorite,
       "title": "Find Your Spark ✨",
       "subtitle":
           "Discover meaningful connections with people who share your interests and values.",
     },
     {
-      "gradient": [AppColors.secondary, const Color(0xFF3F4A26)],
+      "gradient": [const Color(0xFF5A5A5A), const Color(0xFF1E1E1E)],
       "icon": Icons.swipe,
       "title": "Swipe & Match 💘",
       "subtitle":
           "Swipe right to like, left to pass. When both of you like each other, it's a match!",
     },
     {
-      "gradient": [AppColors.ink, const Color(0xFF3A2F25)],
+      "gradient": [AppColors.ink, const Color(0xFF333333)],
       "icon": Icons.chat_bubble,
       "title": "Chat & Connect 💬",
       "subtitle":

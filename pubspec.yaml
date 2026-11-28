@@ -15,7 +15,6 @@ dependencies:
   cloud_firestore: ^4.15.0
   firebase_storage: ^11.6.0
   image_picker: ^1.0.7
-  swipe_cards: ^2.0.0+1
   cached_network_image: ^3.3.1
   flutter_animate: ^4.5.0
   firebase_messaging: ^14.7.10
@@ -32,8 +31,12 @@ dependencies:
   device_info_plus: ^10.1.2
   sign_in_with_apple: ^7.0.1
   confetti: ^0.8.0
-  giphy_get: ^3.6.1+1
   cloud_functions: ^4.7.6
+  record: ^6.0.0
+  audioplayers: ^6.8.1
+  flutter_webrtc: ^0.11.6+hotfix.1
+  path_provider: ^2.1.6
+  google_mlkit_face_detection: ^1.0.3
 
 dev_dependencies:
   flutter_test:
@@ -52,11 +55,21 @@ flutter_launcher_icons:
   android: "launcher_icon"
   min_sdk_android: 21
   ios: true
-  image_path: "assets/icon.png"
+  image_path: "assets/branding/cupid_icon.png"
+  remove_alpha_ios: true
+  adaptive_icon_background: "assets/branding/cupid_adaptive_bg.png"
+  adaptive_icon_foreground: "assets/branding/cupid_adaptive_fg.png"
 
 flutter_native_splash:
   color: "#FFFFFF"
-  image: "assets/icon.png"
+  image: "assets/branding/cupid_splash.png"
   android_12:
     color: "#FFFFFF"
-    image: "assets/icon.png"
+    image: "assets/branding/cupid_splash.png"
+# flutter_webrtc 0.11.6 is the newest version compatible with our Firebase
+# packages; this copy only removes the legacy v1 plugin registration that
+# current Flutter no longer compiles. Drop the override after upgrading
+# Firebase and flutter_webrtc.
+dependency_overrides:
+  flutter_webrtc:
+    path: third_party/flutter_webrtc

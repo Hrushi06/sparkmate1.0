@@ -1,20 +1,23 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:sparkmate/services/match_service.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:swipe_cards/swipe_cards.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:sparkmate/screens/match_popup_screen.dart';
 import 'package:sparkmate/theme/app_colors.dart';
 
 import 'package:sparkmate/services/swipe_limit_service.dart';
 import 'package:sparkmate/services/location_service.dart';
+import 'package:sparkmate/services/pulse_service.dart';
 import 'package:sparkmate/screens/filter_screen.dart';
 import 'package:sparkmate/screens/super_like_animation.dart';
-import 'package:sparkmate/widgets/like_heart_animation.dart';
+import 'package:sparkmate/widgets/swipe_deck.dart';
 import 'package:sparkmate/screens/premium_paywall_screen.dart';
 import 'package:sparkmate/utils/compatibility_calculator.dart';
 import 'package:sparkmate/theme/app_type.dart';
+import 'package:sparkmate/data/profile_options.dart';
+import 'package:sparkmate/screens/profile_detail_screen.dart';
 
 
 class SwipeScreen extends StatefulWidget {
@@ -24,15 +27,25 @@ class SwipeScreen extends StatefulWidget {
   State<SwipeScreen> createState() => _SwipeScreenState();
 }
 
+/// One profile in the deck.
+class _Candidate {
+  _Candidate(this.id, this.data);
+  final String id;
+  final Map<String, dynamic> data;
+}
+
 class _SwipeScreenState extends State<SwipeScreen> {
   final currentUser = FirebaseAuth.instance.currentUser!;
-  List<SwipeItem> swipeItems = [];
-  MatchEngine? matchEngine;
+  List<_Candidate> _profiles = [];
+  final _deck = SwipeDeckController();
   bool isLoading = true;
-  int remainingSwipes = 10;
+  int remainingSwipes = SwipeLimitService.freeSwipeLimit;
+  int remainingSuperLikes = SwipeLimitService.freeSuperLikeLimit;
   final List<Map<String, dynamic>> _swipeHistory = [];
-  final _heartKey = GlobalKey<LikeHeartAnimationState>();
   Map<String, dynamic>? _myData;
+  // Which photo each card is showing, so the profile opens on the same one.
+  final Map<String, int> _photoIndex = {};
+  bool _profileOpen = false;
 
   Future<void> _openFilters() async {
     final saved = await Navigator.push<bool>(
@@ -53,6 +66,7 @@ class _SwipeScreenState extends State<SwipeScreen> {
 
     try {
       remainingSwipes = await SwipeLimitService.getRemainingSwipes();
+      remainingSuperLikes = await SwipeLimitService.getRemainingSuperLikes();
 
       final myDoc = await FirebaseFirestore.instance
           .collection("users")
@@ -67,11 +81,22 @@ class _SwipeScreenState extends State<SwipeScreen> {
       final interestedIn = filters?["interestedIn"] ?? "Everyone";
       final minAge = ((filters?["minAge"] as num?) ?? 18).toInt();
       final maxAge = ((filters?["maxAge"] as num?) ?? 60).toInt();
-      final minHeight = ((filters?["minHeight"] as num?) ?? 140).toInt();
+      final minHeight = ((filters?["minHeight"] as num?) ?? ProfileOptions.minHeightCm).toInt();
+      final maxHeight = ((filters?["maxHeight"] as num?) ?? ProfileOptions.maxHeightCm).toInt();
       final maxDistance = ((filters?["maxDistance"] as num?) ?? 100).toInt();
-      final educationFilter = filters?["education"] ?? "Any";
-      final professionFilter = filters?["profession"] ?? "Any";
-      final interestFilter = filters?["interest"] ?? "";
+      final verifiedOnly = filters?["verifiedOnly"] == true;
+      final expandSearch = filters?["expandSearch"] != false;
+      Set<String> pref(String key) =>
+          ((filters?[key] as List?) ?? const []).map((e) => e.toString()).toSet();
+      final goals = pref("goals");
+      final religions = pref("religions");
+      final languages = pref("languages");
+      final smokingPrefs = pref("smokingPrefs");
+      final drinkingPrefs = pref("drinkingPrefs");
+      final workoutPrefs = pref("workoutPrefs");
+      final dietPrefs = pref("dietPrefs");
+      final familyPrefs = pref("familyPrefs");
+      final educationPrefs = pref("educationPrefs");
 
       final myLat = (myData?["latitude"] as num?)?.toDouble();
       final myLng = (myData?["longitude"] as num?)?.toDouble();
@@ -100,6 +125,11 @@ class _SwipeScreenState extends State<SwipeScreen> {
         .doc(currentUser.uid)
         .collection("passed")
         .get();
+    final superLikedSnap = await FirebaseFirestore.instance
+        .collection("swipes")
+        .doc(currentUser.uid)
+        .collection("superLiked")
+        .get();
 
     final interactedIds = <String>{};
     for (var doc in likedSnap.docs) {
@@ -108,12 +138,15 @@ class _SwipeScreenState extends State<SwipeScreen> {
     for (var doc in passedSnap.docs) {
       interactedIds.add(doc.id);
     }
+    for (var doc in superLikedSnap.docs) {
+      interactedIds.add(doc.id);
+    }
     // Never show people you've blocked.
     interactedIds
         .addAll(await MatchService().getBlockedUserIds(currentUser.uid));
 
-    List<SwipeItem> items = [];
-    List<SwipeItem> itemsIgnoringDistance = [];
+    List<_Candidate> items = [];
+    List<_Candidate> itemsIgnoringDistance = [];
 
     for (var doc in docs) {
       if (doc.id == currentUser.uid) continue;
@@ -152,25 +185,34 @@ class _SwipeScreenState extends State<SwipeScreen> {
       // Only filter by age if the user actually has an age set (age > 0)
       if (age > 0 && (age < minAge || age > maxAge)) continue;
 
-      int height = 0;
-      if (data["height"] is num) {
-        height = (data["height"] as num).toInt();
-      } else if (data["height"] is String) {
-        final match = RegExp(r'\d+').firstMatch(data["height"]);
-        if (match != null) {
-          height = int.tryParse(match.group(0)!) ?? 0;
+      // Soft preferences: people who miss one of these can still be shown
+      // when the deck would otherwise be empty (if "expand" is on).
+      bool matchesPrefs() {
+        final height = ProfileOptions.heightCm(data["height"]);
+        if (height > 0 &&
+            ((minHeight > ProfileOptions.minHeightCm && height < minHeight) ||
+                (maxHeight < ProfileOptions.maxHeightCm && height > maxHeight))) {
+          return false;
         }
+        if (verifiedOnly && data["verificationStatus"] != "verified") return false;
+        bool ok(Set<String> wanted, String value) => wanted.isEmpty || wanted.contains(value);
+        if (!ok(goals, ProfileOptions.str(data, "lookingFor"))) return false;
+        if (!ok(religions, ProfileOptions.str(data, "religion"))) return false;
+        if (!ok(smokingPrefs, ProfileOptions.smokingValue(data))) return false;
+        if (!ok(drinkingPrefs, ProfileOptions.drinkingValue(data))) return false;
+        if (!ok(workoutPrefs, ProfileOptions.workoutValue(data))) return false;
+        if (!ok(dietPrefs, ProfileOptions.str(data, "diet"))) return false;
+        if (!ok(familyPrefs, ProfileOptions.str(data, "familyPlans"))) return false;
+        if (!ok(educationPrefs, ProfileOptions.str(data, "educationLevel"))) return false;
+        if (languages.isNotEmpty &&
+            !ProfileOptions.spokenLanguages(data).any(languages.contains)) {
+          return false;
+        }
+        return true;
       }
-      if (minHeight > 140 && height > 0 && height < minHeight) continue;
 
-      if (educationFilter != "Any" && data["education"] != educationFilter) continue;
-      if (professionFilter != "Any" && data["profession"] != professionFilter) continue;
-
-      if (interestFilter.isNotEmpty) {
-        final interests = List<String>.from(data["interests"] ?? []);
-        final hasInterest = interests.any((i) => i.toLowerCase().contains(interestFilter.toLowerCase()));
-        if (!hasInterest) continue;
-      }
+      final prefsOk = matchesPrefs();
+      if (!prefsOk && !expandSearch) continue;
 
       double? calculatedDistance;
       if (myLat != null && myLng != null) {
@@ -181,101 +223,19 @@ class _SwipeScreenState extends State<SwipeScreen> {
         }
       }
 
-      final swipeItem = SwipeItem(
-        content: calculatedDistance != null
-            ? {...data, "distance_miles": calculatedDistance.toStringAsFixed(1)}
-            : data,
-        likeAction: () async {
-          final canSwipe = await SwipeLimitService.canSwipe();
-          if (!canSwipe) {
-            if (mounted) {
-              _showSwipeLimitDialog();
-            }
-            return;
-          }
-
-          setState(() => remainingSwipes--);
-          _heartKey.currentState?.play();
-
-          final otherUserId = doc.id;
-          _swipeHistory.add({"id": otherUserId, "action": "liked"});
-
-          // The server checks the daily limit and creates the match if the
-          // like is mutual; we just wait to see whether a match appears.
-          await FirebaseFirestore.instance
-              .collection("swipes")
-              .doc(currentUser.uid)
-              .collection("liked")
-              .doc(otherUserId)
-              .set({"timestamp": FieldValue.serverTimestamp()});
-
-          final matched =
-              await MatchService().waitForMatch(currentUser.uid, otherUserId);
-          if (matched && mounted) {
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => MatchPopupScreen(
-                  name: data["name"] ?? "User",
-                  photoUrl: data["photoUrl"] ?? "",
-                  otherUserId: otherUserId,
-                ),
-              ),
-            );
-          }
-        },
-        nopeAction: () async {
-          final canSwipe = await SwipeLimitService.canSwipe();
-          if (!canSwipe) {
-            if (mounted) _showSwipeLimitDialog();
-            return;
-          }
-          setState(() => remainingSwipes--);
-          final otherUserId = doc.id;
-          _swipeHistory.add({"id": otherUserId, "action": "passed"});
-          FirebaseFirestore.instance
-              .collection("swipes")
-              .doc(currentUser.uid)
-              .collection("passed")
-              .doc(doc.id)
-              .set({"timestamp": FieldValue.serverTimestamp()});
-        },
-        superlikeAction: () async {
-          final otherUserId = doc.id;
-          _swipeHistory.add({"id": otherUserId, "action": "superLiked"});
-          if (mounted) {
-            SuperLikeAnimation.show(
-              context,
-              name: data["name"] ?? "them",
-              photoUrl: data["photoUrl"],
-            );
-          }
-
-          await FirebaseFirestore.instance
-              .collection("swipes")
-              .doc(currentUser.uid)
-              .collection("superLiked")
-              .doc(otherUserId)
-              .set({"timestamp": FieldValue.serverTimestamp()});
-
-          final matched =
-              await MatchService().waitForMatch(currentUser.uid, otherUserId);
-          if (matched && mounted) {
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => MatchPopupScreen(
-                  name: data["name"] ?? "User",
-                  photoUrl: data["photoUrl"] ?? "",
-                  otherUserId: otherUserId,
-                ),
-              ),
-            );
-          }
+      final swipeItem = _Candidate(
+        doc.id,
+        {
+          ...data,
+          "uid": doc.id,
+          if (calculatedDistance != null)
+            "distance_miles": calculatedDistance.toStringAsFixed(calculatedDistance < 10 ? 1 : 0),
         },
       );
 
-      if (calculatedDistance != null && calculatedDistance > maxDistance) {
+      final tooFar = calculatedDistance != null && calculatedDistance > maxDistance;
+      if (tooFar && !expandSearch) continue;
+      if (tooFar || !prefsOk) {
         itemsIgnoringDistance.add(swipeItem);
       } else {
         items.add(swipeItem);
@@ -289,9 +249,10 @@ class _SwipeScreenState extends State<SwipeScreen> {
 
     debugPrint("SwipeScreen: Found ${docs.length} total users, ${interactedIds.length} already interacted, ${items.length} eligible profiles");
 
+    if (!mounted) return;
     setState(() {
-      swipeItems = items;
-      matchEngine = MatchEngine(swipeItems: swipeItems);
+      _profiles = items;
+      _swipeHistory.clear();
     });
 
     } catch (e) {
@@ -303,40 +264,169 @@ class _SwipeScreenState extends State<SwipeScreen> {
     }
   }
 
+  // ─────────────────────────── Swipe handling ───────────────────────────
+
+  /// Checked before a card is allowed to leave; returning false springs it back.
+  bool _canSwipe(_Candidate c, SwipeDirection dir) {
+    if (dir == SwipeDirection.up) {
+      if (remainingSuperLikes <= 0) {
+        _showSuperLikeLimitDialog();
+        return false;
+      }
+      return true;
+    }
+    if (remainingSwipes <= 0) {
+      _showSwipeLimitDialog();
+      return false;
+    }
+    return true;
+  }
+
+  void _onSwiped(_Candidate c, SwipeDirection dir) {
+    switch (dir) {
+      case SwipeDirection.right:
+        _like(c, "liked");
+        break;
+      case SwipeDirection.up:
+        _like(c, "superLiked");
+        break;
+      case SwipeDirection.left:
+        _pass(c);
+        break;
+    }
+  }
+
+  void _pass(_Candidate c) {
+    setState(() => remainingSwipes--);
+    _swipeHistory.add({"id": c.id, "action": "passed"});
+    FirebaseFirestore.instance
+        .collection("swipes")
+        .doc(currentUser.uid)
+        .collection("passed")
+        .doc(c.id)
+        .set({"timestamp": FieldValue.serverTimestamp()})
+        .catchError((e) => debugPrint("Pass failed: $e"));
+  }
+
+  Future<void> _like(_Candidate c, String kind) async {
+    final superLike = kind == "superLiked";
+    setState(() => superLike ? remainingSuperLikes-- : remainingSwipes--);
+    _swipeHistory.add({"id": c.id, "action": kind});
+    if (superLike) {
+      SuperLikeAnimation.show(
+        context,
+        name: c.data["name"] ?? "them",
+        photoUrl: c.data["photoUrl"],
+      );
+    }
+    try {
+      // The server checks the daily limit and creates the match if the
+      // like is mutual; we just wait to see whether a match appears.
+      await FirebaseFirestore.instance
+          .collection("swipes")
+          .doc(currentUser.uid)
+          .collection(kind)
+          .doc(c.id)
+          .set({"timestamp": FieldValue.serverTimestamp()});
+
+      final matched = await MatchService().waitForMatch(currentUser.uid, c.id);
+      if (matched && mounted) {
+        HapticFeedback.heavyImpact();
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => MatchPopupScreen(
+              name: c.data["name"] ?? "User",
+              photoUrl: c.data["photoUrl"] ?? "",
+              otherUserId: c.id,
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      debugPrint("Like failed: $e");
+    }
+  }
+
   Future<void> _rewindSwipe() async {
-    if (_swipeHistory.isEmpty || matchEngine == null) {
+    if (_swipeHistory.isEmpty || !_deck.canRewind) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Nothing to rewind!")),
+        const SnackBar(content: Text("Nothing to rewind")),
       );
       return;
     }
-    
-    final lastSwipe = _swipeHistory.removeLast();
-    final otherUserId = lastSwipe["id"];
-    final action = lastSwipe["action"];
 
-    // Remove from Firestore
+    final lastSwipe = _swipeHistory.removeLast();
+    // Bring the card back first so it feels instant.
+    _deck.rewind();
+    // The server keeps today's count, so the counter isn't refunded.
     await FirebaseFirestore.instance
         .collection("swipes")
         .doc(currentUser.uid)
-        .collection(action)
-        .doc(otherUserId)
-        .delete();
-
-    // Revert limit count
-    setState(() => remainingSwipes++);
-
-    // Tell match engine to rewind visually
-    matchEngine!.rewindMatch();
+        .collection(lastSwipe["action"] as String)
+        .doc(lastSwipe["id"] as String)
+        .delete()
+        .catchError((e) => debugPrint("Rewind failed: $e"));
   }
 
-  void _showSwipeLimitDialog() {
+  Future<void> _showSuperLikeLimitDialog() async {
+    final premium = await SwipeLimitService.isPremiumUser();
+    if (!mounted) return;
+    showDialog(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text("Out of Super Likes"),
+        content: Text(premium
+            ? "You've used all ${SwipeLimitService.premiumSuperLikeLimit} Super Likes for today. They reset tomorrow."
+            : "You get ${SwipeLimitService.freeSuperLikeLimit} Super Like a day. Premium gives you ${SwipeLimitService.premiumSuperLikeLimit}."),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text(premium ? "OK" : "Maybe later"),
+          ),
+          if (!premium)
+            ElevatedButton(
+              onPressed: () {
+                Navigator.pop(dialogContext);
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const PremiumPaywallScreen()),
+                );
+              },
+              child: const Text("Get Premium"),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showSwipeLimitDialog() async {
+    final premium = await SwipeLimitService.isPremiumUser();
+    if (!mounted) return;
+    if (premium) {
+      showDialog(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text("That's all for today"),
+          content: const Text(
+              "You've used all ${SwipeLimitService.premiumSwipeLimit} swipes for today. They reset tomorrow."),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text("OK"),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
     showDialog(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text("That's all for today"),
         content: const Text(
-            "You've used your free swipes for today. Upgrade to Premium for unlimited swipes."),
+            "You've used your ${SwipeLimitService.freeSwipeLimit} free swipes for today. "
+            "Premium gives you ${SwipeLimitService.premiumSwipeLimit} swipes a day."),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),
@@ -375,7 +465,7 @@ class _SwipeScreenState extends State<SwipeScreen> {
             else ...[
               if (remainingSwipes < 10) _buildSwipeCounter(),
               Expanded(
-                child: swipeItems.isEmpty ? _buildEmptyState() : _buildSwipeCards(),
+                child: _profiles.isEmpty ? _buildEmptyState() : _buildSwipeCards(),
               ),
             ],
           ],
@@ -438,7 +528,7 @@ class _SwipeScreenState extends State<SwipeScreen> {
     final low = remainingSwipes <= 3;
     final color = low ? AppColors.themePrimary(context) : AppColors.textSecondary(context);
     final text = remainingSwipes <= 0
-        ? "No swipes left today · Upgrade for unlimited"
+        ? "No swipes left today · They reset tomorrow"
         : "$remainingSwipes swipes left today";
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
@@ -518,22 +608,24 @@ class _SwipeScreenState extends State<SwipeScreen> {
       children: [
         Expanded(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-            child: LikeHeartAnimation(
-              key: _heartKey,
-              child: SwipeCards(
-                matchEngine: matchEngine!,
-                onStackFinished: () {
-                  setState(() {
-                    swipeItems = [];
-                    matchEngine = null;
-                  });
-                },
-                itemBuilder: (context, index) {
-                  final user = swipeItems[index].content;
-                  final userId = user['uid'] ?? user['id'] ?? "";
-                  return _buildCard(user, userId);
-                },
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
+            child: SwipeDeck<_Candidate>(
+              items: _profiles,
+              controller: _deck,
+              canSwipe: _canSwipe,
+              onSwiped: _onSwiped,
+              onSwipeUp: (c) => _openProfile(c),
+              onEmpty: () {
+                if (mounted) setState(() => _profiles = []);
+              },
+              cardBuilder: (context, c, isTop) => _ProfileCard(
+                key: ValueKey(c.id),
+                user: c.data,
+                isTop: isTop,
+                score: _scoreFor(c.data),
+                sharedInterests: _sharedInterests(c.data),
+                onPhotoChanged: (i) => _photoIndex[c.id] = i,
+                onOpenDetails: () => _openProfile(c),
               ),
             ),
           ),
@@ -544,6 +636,15 @@ class _SwipeScreenState extends State<SwipeScreen> {
     );
   }
 
+  int? _scoreFor(Map<String, dynamic> user) {
+    if (_myData == null) return null;
+    try {
+      return CompatibilityCalculator.calculateScore(_myData!, user);
+    } catch (_) {
+      return null;
+    }
+  }
+
   List<String> _interestsOf(Map<String, dynamic>? data) =>
       (data?['interests'] as List?)?.map((e) => e.toString()).toList() ?? const [];
 
@@ -551,165 +652,6 @@ class _SwipeScreenState extends State<SwipeScreen> {
     final mine = _interestsOf(_myData).map((e) => e.toLowerCase()).toSet();
     if (mine.isEmpty) return const [];
     return _interestsOf(user).where((i) => mine.contains(i.toLowerCase())).toList();
-  }
-
-  Widget _buildCard(Map<String, dynamic> user, String userId) {
-    final name = (user["name"] ?? "User").toString();
-    final age = user["age"]?.toString() ?? "";
-    final photo = user["photoUrl"] as String?;
-    final job = (user["profession"] ?? user["occupation"] ?? "").toString();
-    final distance = user["distance_miles"] as String?;
-    final bio = (user["bio"] ?? "").toString().trim();
-    final verified = user["verificationStatus"] == "verified";
-    final shared = _sharedInterests(user);
-
-    int? score;
-    if (_myData != null) {
-      try {
-        score = CompatibilityCalculator.calculateScore(_myData!, user);
-      } catch (_) {
-        score = null;
-      }
-    }
-
-    final subtitle = [
-      if (job.isNotEmpty) job,
-      if (shared.isNotEmpty) "You both like ${shared.take(2).join(" & ")}",
-    ].join("  ·  ");
-
-    return GestureDetector(
-      onTap: () {
-        _trackProfileView(userId);
-        _showProfileDetails(user);
-      },
-      child: Container(
-        padding: const EdgeInsets.all(8),
-        decoration: BoxDecoration(
-          color: AppColors.surface(context),
-          borderRadius: BorderRadius.circular(28),
-          border: Border.all(color: AppColors.divider(context)),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.06),
-              blurRadius: 24,
-              offset: const Offset(0, 10),
-            ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(22),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    (photo != null && photo.isNotEmpty)
-                        ? CachedNetworkImage(
-                            imageUrl: photo,
-                            fit: BoxFit.cover,
-                            placeholder: (context, url) =>
-                                Container(color: AppColors.surfaceAlt(context)),
-                            errorWidget: (context, url, error) => _buildNoPhoto(user),
-                          )
-                        : _buildNoPhoto(user),
-                    if (score != null)
-                      Positioned(top: 12, left: 12, child: _pill("$score% match", filled: true)),
-                    if (distance != null)
-                      Positioned(top: 12, right: 12, child: _pill("$distance mi away")),
-                  ],
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(10, 14, 10, 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppType.serif(context, size: 34, height: 1.05),
-                        ),
-                      ),
-                      if (age.isNotEmpty) ...[
-                        const SizedBox(width: 8),
-                        Text(
-                          age,
-                          style: AppType.serif(context,
-                              size: 26,
-                              italic: true,
-                              color: AppColors.textSecondary(context),
-                              height: 1.05),
-                        ),
-                      ],
-                      if (verified) ...[
-                        const SizedBox(width: 6),
-                        Icon(Icons.verified_rounded,
-                            size: 22, color: AppColors.themePrimary(context)),
-                      ],
-                    ],
-                  ),
-                  if (subtitle.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppType.sans(context,
-                          size: 13, color: AppColors.textSecondary(context)),
-                    ),
-                  ],
-                  if (bio.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      "“$bio”",
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppType.serif(context, size: 17, italic: true, height: 1.3),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _pill(String text, {bool filled = false}) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: filled
-            ? AppColors.themePrimary(context)
-            : Colors.black.withValues(alpha: 0.45),
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Text(
-        text,
-        style: AppType.sans(context, size: 12, weight: FontWeight.w600, color: Colors.white),
-      ),
-    );
-  }
-
-  Widget _buildNoPhoto(Map<String, dynamic> user) {
-    final name = (user["name"] ?? "").toString();
-    return Container(
-      color: AppColors.surfaceAlt(context),
-      alignment: Alignment.center,
-      child: Text(
-        name.isNotEmpty ? name.characters.first.toUpperCase() : "?",
-        style: AppType.serif(context,
-            size: 96, italic: true, color: AppColors.textTertiary(context)),
-      ),
-    );
   }
 
   // ─────────────────────────── Action dock ──────────────────────────
@@ -722,7 +664,7 @@ class _SwipeScreenState extends State<SwipeScreen> {
             icon: Icons.replay_rounded,
             tooltip: "Rewind",
             size: 48,
-            color: AppColors.gold,
+            color: AppColors.textSecondary(context),
             onTap: _rewindSwipe,
           ),
           const SizedBox(width: 8),
@@ -734,7 +676,7 @@ class _SwipeScreenState extends State<SwipeScreen> {
               bg: AppColors.surface(context),
               fg: AppColors.textPrimary(context),
               border: AppColors.divider(context),
-              onTap: () => matchEngine?.currentItem?.nope(),
+              onTap: () => _deck.swipe(SwipeDirection.left),
             ),
           ),
           const SizedBox(width: 8),
@@ -742,8 +684,9 @@ class _SwipeScreenState extends State<SwipeScreen> {
             icon: Icons.star_rounded,
             tooltip: "Super like",
             size: 52,
-            color: AppColors.secondary,
-            onTap: () => matchEngine?.currentItem?.superLike(),
+            color: AppColors.textPrimary(context),
+            badge: remainingSuperLikes > 0 ? "$remainingSuperLikes" : null,
+            onTap: () => _deck.swipe(SwipeDirection.up),
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -753,8 +696,7 @@ class _SwipeScreenState extends State<SwipeScreen> {
               label: "Like",
               bg: AppColors.cta(context),
               fg: AppColors.onCta(context),
-              iconColor: AppColors.themePrimary(context),
-              onTap: () => matchEngine?.currentItem?.like(),
+              onTap: () => _deck.swipe(SwipeDirection.right),
             ),
           ),
         ],
@@ -768,28 +710,33 @@ class _SwipeScreenState extends State<SwipeScreen> {
     required Color bg,
     required Color fg,
     Color? border,
-    Color? iconColor,
     required VoidCallback onTap,
   }) {
-    return Material(
-      color: bg,
-      shape: StadiumBorder(
-        side: border != null ? BorderSide(color: border) : BorderSide.none,
-      ),
-      child: InkWell(
-        customBorder: const StadiumBorder(),
-        onTap: onTap,
-        child: SizedBox(
-          height: 54,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, size: 22, color: iconColor ?? fg),
-              const SizedBox(width: 8),
-              Text(label,
-                  style: AppType.sans(context, size: 15, weight: FontWeight.w600, color: fg)),
-            ],
+    return _PressScale(
+      onTap: onTap,
+      child: Container(
+        height: 54,
+        decoration: ShapeDecoration(
+          color: bg,
+          shape: StadiumBorder(
+            side: border != null ? BorderSide(color: border) : BorderSide.none,
           ),
+          shadows: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.08),
+              blurRadius: 14,
+              offset: const Offset(0, 6),
+            ),
+          ],
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 22, color: fg),
+            const SizedBox(width: 8),
+            Text(label,
+                style: AppType.sans(context, size: 15, weight: FontWeight.w600, color: fg)),
+          ],
         ),
       ),
     );
@@ -800,22 +747,38 @@ class _SwipeScreenState extends State<SwipeScreen> {
     required String tooltip,
     required double size,
     required Color color,
+    String? badge,
     required VoidCallback onTap,
   }) {
-    return Tooltip(
-      message: tooltip,
-      child: Material(
+    final button = Container(
+      width: size,
+      height: size,
+      decoration: ShapeDecoration(
         color: AppColors.surface(context),
         shape: CircleBorder(side: BorderSide(color: AppColors.divider(context))),
-        child: InkWell(
-          customBorder: const CircleBorder(),
-          onTap: onTap,
-          child: SizedBox(
-            width: size,
-            height: size,
-            child: Icon(icon, color: color, size: size * 0.46),
+        shadows: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.08),
+            blurRadius: 14,
+            offset: const Offset(0, 6),
           ),
-        ),
+        ],
+      ),
+      child: Icon(icon, color: color, size: size * 0.46),
+    );
+    return Tooltip(
+      message: tooltip,
+      child: _PressScale(
+        onTap: onTap,
+        child: badge == null
+            ? button
+            : Badge(
+                label: Text(badge),
+                backgroundColor: AppColors.cta(context),
+                textColor: AppColors.onCta(context),
+                offset: const Offset(-2, 2),
+                child: button,
+              ),
       ),
     );
   }
@@ -832,109 +795,416 @@ class _SwipeScreenState extends State<SwipeScreen> {
     }, SetOptions(merge: true));
   }
 
-  void _showProfileDetails(Map<String, dynamic> user) {
-    final interests = _interestsOf(user);
-    final job = (user['profession'] ?? user['occupation'])?.toString() ?? "";
-    final age = user['age']?.toString() ?? "";
-    final secondary = AppColors.textSecondary(context);
+  /// Opens the full profile with a slide-up transition. Pass / Like / Super
+  /// like there act on the card, exactly like the buttons under the deck.
+  Future<void> _openProfile(_Candidate c) async {
+    if (_profileOpen) return;
+    _profileOpen = true;
+    _trackProfileView(c.id);
+    final result = await Navigator.push<String>(
+      context,
+      ProfileDetailScreen.route(ProfileDetailScreen(
+        user: c.data,
+        allowSuperLike: true,
+        initialPhoto: _photoIndex[c.id] ?? 0,
+        score: _scoreFor(c.data),
+        sharedInterests: _sharedInterests(c.data),
+      )),
+    );
+    _profileOpen = false;
+    if (!mounted || result == null) return;
+    // Let the page finish closing before the card flies.
+    await Future.delayed(const Duration(milliseconds: 180));
+    switch (result) {
+      case "like":
+        _deck.swipe(SwipeDirection.right);
+      case "nope":
+        _deck.swipe(SwipeDirection.left);
+      case "superlike":
+        _deck.swipe(SwipeDirection.up);
+    }
+  }
+}
 
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (sheetContext) {
-        return DraggableScrollableSheet(
-          initialChildSize: 0.6,
-          minChildSize: 0.4,
-          maxChildSize: 0.9,
-          builder: (_, controller) {
-            return Container(
-              decoration: BoxDecoration(
-                color: AppColors.background(context),
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+// ───────────────────────────── Profile card ─────────────────────────────
+
+/// Full-bleed photo card. Tap the left or right edge to flip through photos,
+/// tap the middle (or the info button) to open the full profile.
+class _ProfileCard extends StatefulWidget {
+  const _ProfileCard({
+    super.key,
+    required this.user,
+    required this.isTop,
+    required this.score,
+    required this.sharedInterests,
+    required this.onOpenDetails,
+    required this.onPhotoChanged,
+  });
+
+  final Map<String, dynamic> user;
+  final bool isTop;
+  final int? score;
+  final List<String> sharedInterests;
+  final VoidCallback onOpenDetails;
+  final ValueChanged<int> onPhotoChanged;
+
+  @override
+  State<_ProfileCard> createState() => _ProfileCardState();
+}
+
+class _ProfileCardState extends State<_ProfileCard> {
+  int _photo = 0;
+  bool _precached = false;
+
+  List<String> get _photos {
+    final list = (widget.user['photos'] as List?)
+            ?.map((e) => e.toString())
+            .where((e) => e.isNotEmpty)
+            .toList() ??
+        <String>[];
+    final main = widget.user['photoUrl'] as String?;
+    if (list.isEmpty && main != null && main.isNotEmpty) list.add(main);
+    return list;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _precache();
+  }
+
+  @override
+  void didUpdateWidget(covariant _ProfileCard old) {
+    super.didUpdateWidget(old);
+    _precache();
+  }
+
+  /// Load the rest of the photos once this card reaches the top.
+  void _precache() {
+    if (!widget.isTop || _precached) return;
+    _precached = true;
+    for (final url in _photos.skip(1)) {
+      precacheImage(CachedNetworkImageProvider(url), context).catchError((_) {});
+    }
+  }
+
+  void _onTapUp(TapUpDetails d, double width) {
+    final photos = _photos;
+    final x = d.localPosition.dx;
+    if (photos.length > 1 && x < width * 0.3) {
+      if (_photo > 0) {
+        HapticFeedback.selectionClick();
+        setState(() => _photo--);
+        widget.onPhotoChanged(_photo);
+      }
+    } else if (photos.length > 1 && x > width * 0.7) {
+      if (_photo < photos.length - 1) {
+        HapticFeedback.selectionClick();
+        setState(() => _photo++);
+        widget.onPhotoChanged(_photo);
+      }
+    } else {
+      widget.onOpenDetails();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final user = widget.user;
+    final photos = _photos;
+    final name = (user["name"] ?? "User").toString();
+    final age = user["age"]?.toString() ?? "";
+    final job = (user["profession"] ?? user["occupation"] ?? "").toString();
+    final distance = user["distance_miles"] as String?;
+    final bio = (user["bio"] ?? "").toString().trim();
+    final verified = user["verificationStatus"] == "verified";
+    final shared = widget.sharedInterests;
+    final goal = ProfileOptions.str(user, "lookingFor");
+    final goalEmoji = ProfileOptions.emojiFor(ProfileOptions.goals, goal);
+    final index = _photo.clamp(0, photos.isEmpty ? 0 : photos.length - 1);
+
+    final details = [
+      if (job.isNotEmpty) job,
+      if (distance != null) "$distance mi away",
+    ].join("  ·  ");
+
+    return LayoutBuilder(builder: (context, box) {
+      return GestureDetector(
+        onTapUp: (d) => _onTapUp(d, box.maxWidth),
+        child: Container(
+          decoration: BoxDecoration(
+            color: AppColors.surfaceAlt(context),
+            borderRadius: BorderRadius.circular(28),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: widget.isTop ? 0.16 : 0.06),
+                blurRadius: 30,
+                offset: const Offset(0, 14),
               ),
-              child: ListView(
-                controller: controller,
-                padding: const EdgeInsets.fromLTRB(24, 12, 24, 32),
-                children: [
-                  Center(
-                    child: Container(
-                      width: 40,
-                      height: 4,
-                      margin: const EdgeInsets.only(bottom: 20),
-                      decoration: BoxDecoration(
-                        color: AppColors.divider(context),
-                        borderRadius: BorderRadius.circular(4),
+            ],
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (photos.isNotEmpty)
+                HeroMode(
+                  enabled: widget.isTop,
+                  child: Hero(
+                    tag: ProfileDetailScreen.heroTag(user),
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 160),
+                      child: CachedNetworkImage(
+                        key: ValueKey(photos[index]),
+                        imageUrl: photos[index],
+                        fit: BoxFit.cover,
+                        width: double.infinity,
+                        height: double.infinity,
+                        fadeInDuration: const Duration(milliseconds: 120),
+                        placeholder: (context, url) =>
+                            Container(color: AppColors.surfaceAlt(context)),
+                        errorWidget: (context, url, error) => _noPhoto(name),
                       ),
                     ),
                   ),
-                  Text.rich(TextSpan(children: [
-                    TextSpan(
-                      text: "${user['name'] ?? 'User'}",
-                      style: AppType.serif(context, size: 38),
-                    ),
-                    if (age.isNotEmpty)
-                      TextSpan(
-                        text: "  $age",
-                        style: AppType.serif(context, size: 28, italic: true, color: secondary),
-                      ),
-                  ])),
-                  if (job.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Icon(Icons.work_outline_rounded, size: 16, color: secondary),
-                        const SizedBox(width: 6),
-                        Flexible(child: Text(job, style: AppType.sans(context, color: secondary))),
+                )
+              else
+                _noPhoto(name),
+
+              // Bottom scrim for legible text.
+              const Positioned.fill(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      stops: [0.0, 0.18, 0.5, 1.0],
+                      colors: [
+                        Color(0x33000000),
+                        Color(0x00000000),
+                        Color(0x00000000),
+                        Color(0xD9000000),
                       ],
                     ),
-                  ],
-                  const SizedBox(height: 24),
-                  _sheetCard(
-                    "About me",
-                    Text(
-                      (user['bio'] ?? "").toString().trim().isNotEmpty
-                          ? user['bio'].toString()
-                          : "No bio yet.",
-                      style: AppType.serif(context, size: 20, height: 1.35),
-                    ),
                   ),
-                  if (interests.isNotEmpty) ...[
-                    const SizedBox(height: 12),
-                    _sheetCard(
-                      "Interests",
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: interests.map((i) => Chip(label: Text(i))).toList(),
-                      ),
-                    ),
-                  ],
-                ],
+                ),
               ),
-            );
-          },
-        );
-      },
+
+              // Photo progress bars.
+              if (photos.length > 1)
+                Positioned(
+                  top: 10,
+                  left: 12,
+                  right: 12,
+                  child: Row(
+                    children: [
+                      for (var i = 0; i < photos.length; i++)
+                        Expanded(
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 180),
+                            height: 3.5,
+                            margin: const EdgeInsets.symmetric(horizontal: 2),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: i == index ? 0.95 : 0.35),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+
+              if (widget.score != null)
+                Positioned(
+                  top: photos.length > 1 ? 24 : 14,
+                  left: 14,
+                  child: _glassPill("${widget.score}% match", Icons.auto_awesome_rounded),
+                ),
+
+              // Name, details, bio.
+              Positioned(
+                left: 20,
+                right: 20,
+                bottom: 20,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppType.serif(context,
+                                size: 36, color: Colors.white, height: 1.0),
+                          ),
+                        ),
+                        if (age.isNotEmpty) ...[
+                          const SizedBox(width: 10),
+                          Text(
+                            age,
+                            style: AppType.serif(context,
+                                size: 28, italic: true, color: Colors.white70, height: 1.05),
+                          ),
+                        ],
+                        if (verified) ...[
+                          const SizedBox(width: 8),
+                          const Padding(
+                            padding: EdgeInsets.only(bottom: 4),
+                            child: Icon(Icons.verified_rounded, size: 22, color: Colors.white),
+                          ),
+                        ],
+                        const Spacer(),
+                        _infoButton(),
+                      ],
+                    ),
+                    if (details.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        details,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppType.sans(context,
+                            size: 14, weight: FontWeight.w500, color: Colors.white.withValues(alpha: 0.85)),
+                      ),
+                    ],
+                    if (PulseService.isActiveToday(user)) ...[
+                      const SizedBox(height: 10),
+                      ValueListenableBuilder<Map<String, String>>(
+                        valueListenable: PulseService.vibes,
+                        builder: (context, vibes, _) {
+                          final vibe = vibes[user["uid"]];
+                          final text = vibe == "matched"
+                              ? "Active today · Matched Vibes on Pulse"
+                              : vibe == "clashed"
+                                  ? "Active today · Clashed on Pulse"
+                                  : "Active today on Pulse";
+                          return _glassPill(text, Icons.bolt_rounded, small: true);
+                        },
+                      ),
+                    ],
+                    if (goal.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      _glassPill("${goalEmoji.isEmpty ? "" : "$goalEmoji  "}$goal", null),
+                    ],
+                    if (shared.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final i in shared.take(3))
+                            _glassPill(i, Icons.favorite_border_rounded, small: true),
+                        ],
+                      ),
+                    ],
+                    if (bio.isNotEmpty && shared.isEmpty) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        "“$bio”",
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppType.serif(context,
+                            size: 17, italic: true, color: Colors.white, height: 1.3),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    });
+  }
+
+  Widget _infoButton() {
+    return Material(
+      color: Colors.white.withValues(alpha: 0.18),
+      shape: const CircleBorder(side: BorderSide(color: Colors.white38)),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: widget.onOpenDetails,
+        child: const SizedBox(
+          width: 36,
+          height: 36,
+          child: Icon(Icons.keyboard_arrow_up_rounded, color: Colors.white, size: 24),
+        ),
+      ),
     );
   }
 
-  Widget _sheetCard(String label, Widget child) {
+  Widget _glassPill(String text, IconData? icon, {bool small = false}) {
     return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(18),
+      padding: EdgeInsets.symmetric(horizontal: small ? 9 : 10, vertical: small ? 5 : 6),
       decoration: BoxDecoration(
-        color: AppColors.surface(context),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: AppColors.divider(context)),
+        color: Colors.black.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.25)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Text(label.toUpperCase(), style: AppType.eyebrow(context)),
-          const SizedBox(height: 10),
-          child,
+          if (icon != null) ...[
+            Icon(icon, size: small ? 12 : 14, color: Colors.white),
+            const SizedBox(width: 5),
+          ],
+          Text(
+            text,
+            style: AppType.sans(context,
+                size: small ? 12 : 12.5, weight: FontWeight.w600, color: Colors.white),
+          ),
         ],
+      ),
+    );
+  }
+
+  Widget _noPhoto(String name) {
+    return Container(
+      color: AppColors.surfaceAlt(context),
+      alignment: const Alignment(0, -0.2),
+      child: Text(
+        name.isNotEmpty ? name.characters.first.toUpperCase() : "?",
+        style: AppType.serif(context,
+            size: 120, italic: true, color: AppColors.textTertiary(context)),
+      ),
+    );
+  }
+}
+
+/// Shrinks slightly while pressed, with a light haptic: makes buttons feel
+/// physical.
+class _PressScale extends StatefulWidget {
+  const _PressScale({required this.child, required this.onTap});
+  final Widget child;
+  final VoidCallback onTap;
+
+  @override
+  State<_PressScale> createState() => _PressScaleState();
+}
+
+class _PressScaleState extends State<_PressScale> {
+  bool _down = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: (_) => setState(() => _down = true),
+      onTapCancel: () => setState(() => _down = false),
+      onTapUp: (_) {
+        setState(() => _down = false);
+        HapticFeedback.lightImpact();
+        widget.onTap();
+      },
+      child: AnimatedScale(
+        scale: _down ? 0.92 : 1,
+        duration: const Duration(milliseconds: 110),
+        curve: Curves.easeOut,
+        child: widget.child,
       ),
     );
   }

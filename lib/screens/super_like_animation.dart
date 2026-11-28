@@ -66,11 +66,11 @@ class _SuperLikeAnimationState extends State<SuperLikeAnimation>
         speed: 100 + _random.nextDouble() * 200,
         size: 4 + _random.nextDouble() * 8,
         color: [
-          Colors.blue,
-          Colors.lightBlueAccent,
-          Colors.cyan,
           Colors.white,
-          AppColors.secondary,
+          const Color(0xFFD9D9D9),
+          const Color(0xFF9E9E9E),
+          AppColors.goldBright,
+          Colors.white70,
         ][_random.nextInt(5)],
       ));
     }
@@ -174,11 +174,11 @@ class _SuperLikeAnimationState extends State<SuperLikeAnimation>
                           width: 100,
                           height: 100,
                           decoration: BoxDecoration(
-                            color: Colors.blue.shade600,
+                            color: AppColors.ink,
                             shape: BoxShape.circle,
                             boxShadow: [
                               BoxShadow(
-                                color: Colors.blue.withOpacity(0.5),
+                                color: Colors.white.withValues(alpha: 0.35),
                                 blurRadius: 30,
                                 spreadRadius: 10,
                               ),
@@ -213,7 +213,7 @@ class _SuperLikeAnimationState extends State<SuperLikeAnimation>
                               letterSpacing: 3,
                               shadows: [
                                 Shadow(
-                                  color: Colors.blue,
+                                  color: AppColors.ink,
                                   blurRadius: 20,
                                 ),
                               ],

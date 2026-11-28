@@ -30,8 +30,8 @@ class ThemeProvider extends ChangeNotifier {
   static ThemeData get lightTheme => _build(Brightness.light);
   static ThemeData get darkTheme => _build(Brightness.dark);
 
-  // ═══════════════════ "Editorial Warmth" theme ═══════════════════
-  // Warm paper backgrounds, ink text, one coral accent.
+  // ═══════════════════ Monochrome theme ═══════════════════
+  // Soft grey / black backgrounds, black and white accents.
   // Fraunces (serif) for headlines, Inter for UI text.
   static ThemeData _build(Brightness brightness) {
     final dark = brightness == Brightness.dark;
@@ -96,12 +96,12 @@ class ThemeProvider extends ChangeNotifier {
       colorScheme: ColorScheme(
         brightness: brightness,
         primary: accent,
-        onPrimary: Colors.white,
+        onPrimary: dark ? AppColors.darkBackground : Colors.white,
         primaryContainer: accentSoft,
         onPrimaryContainer: dark ? AppColors.darkTextPrimary : AppColors.primaryDark,
         secondary: AppColors.secondary,
         onSecondary: Colors.white,
-        secondaryContainer: dark ? const Color(0xFF2C3121) : AppColors.secondaryLight,
+        secondaryContainer: dark ? AppColors.darkSurfaceAlt : AppColors.secondaryLight,
         onSecondaryContainer: dark ? AppColors.darkTextPrimary : AppColors.secondary,
         surface: surface,
         onSurface: text1,
@@ -166,7 +166,7 @@ class ThemeProvider extends ChangeNotifier {
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           backgroundColor: accent,
-          foregroundColor: Colors.white,
+          foregroundColor: dark ? AppColors.darkBackground : Colors.white,
           padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 15),
           shape: pill,
           textStyle: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.w600),
@@ -248,17 +248,28 @@ class ThemeProvider extends ChangeNotifier {
 
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) return Colors.white;
+          if (states.contains(WidgetState.selected)) return onCta;
           return text3;
         }),
         trackColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) return accent;
+          if (states.contains(WidgetState.selected)) return cta;
           return surfaceAlt;
         }),
-        trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
+        // Off: grey thumb in an outlined grey track. On: inverted ink track.
+        trackOutlineColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return Colors.transparent;
+          return text3.withValues(alpha: 0.6);
+        }),
+        thumbIcon: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return Icon(Icons.check_rounded, size: 16, color: cta);
+          }
+          return null;
+        }),
       ),
 
       checkboxTheme: CheckboxThemeData(
+        checkColor: WidgetStatePropertyAll(dark ? AppColors.darkBackground : Colors.white),
         fillColor: WidgetStateProperty.resolveWith((states) =>
             states.contains(WidgetState.selected) ? accent : Colors.transparent),
         side: BorderSide(color: text3, width: 1.5),

@@ -163,7 +163,6 @@ class _BoostScreenState extends State<BoostScreen> {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
               content: Text("⚡ Spark Boost Activated! Go get 'em!"),
-              backgroundColor: AppColors.primaryDark,
             ),
           );
         }
@@ -202,9 +201,9 @@ class _BoostScreenState extends State<BoostScreen> {
         decoration: const BoxDecoration(
           gradient: LinearGradient(
             colors: [
-              Color(0xFF1F1B17),
-              Color(0xFF3A231C),
-              Color(0xFF15120F),
+              Color(0xFF1C1C1C),
+              Color(0xFF2A2A2A),
+              Color(0xFF0A0A0A),
             ],
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
@@ -212,7 +211,7 @@ class _BoostScreenState extends State<BoostScreen> {
         ),
         child: isLoading
             ? const Center(
-                child: CircularProgressIndicator(color: AppColors.primaryDark),
+                child: CircularProgressIndicator(color: AppColors.goldBright),
               )
             : SafeArea(
                 child: Padding(
@@ -269,7 +268,7 @@ class _BoostScreenState extends State<BoostScreen> {
             height: 180,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: AppColors.primaryDark.withOpacity(0.04),
+              color: AppColors.goldBright.withOpacity(0.04),
             ),
           )
               .animate(onPlay: (controller) => controller.repeat())
@@ -287,7 +286,7 @@ class _BoostScreenState extends State<BoostScreen> {
             height: 140,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: AppColors.primaryDark.withOpacity(0.08),
+              color: AppColors.goldBright.withOpacity(0.08),
             ),
           )
               .animate(onPlay: (controller) => controller.repeat())
@@ -305,10 +304,10 @@ class _BoostScreenState extends State<BoostScreen> {
             height: 100,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: AppColors.primaryDark.withOpacity(0.15),
+              color: AppColors.goldBright.withOpacity(0.15),
               boxShadow: [
                 BoxShadow(
-                  color: AppColors.primaryDark.withOpacity(0.3),
+                  color: AppColors.goldBright.withOpacity(0.3),
                   blurRadius: 20,
                   spreadRadius: 5,
                 )
@@ -331,7 +330,7 @@ class _BoostScreenState extends State<BoostScreen> {
             decoration: const BoxDecoration(
               shape: BoxShape.circle,
               gradient: LinearGradient(
-                colors: [AppColors.primary, AppColors.primaryDark],
+                colors: [AppColors.gold, AppColors.goldBright],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
               ),
@@ -404,7 +403,7 @@ class _BoostScreenState extends State<BoostScreen> {
   Widget _buildFeatureIcon(IconData icon, String label) {
     return Column(
       children: [
-        Icon(icon, color: AppColors.primaryDark, size: 24),
+        Icon(icon, color: AppColors.goldBright, size: 24),
         const SizedBox(height: 6),
         Text(
           label,
@@ -423,10 +422,10 @@ class _BoostScreenState extends State<BoostScreen> {
       decoration: BoxDecoration(
         color: Colors.white.withOpacity(0.06),
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: AppColors.primaryDark.withOpacity(0.3)),
+        border: Border.all(color: AppColors.goldBright.withOpacity(0.3)),
         boxShadow: [
           BoxShadow(
-            color: AppColors.primaryDark.withOpacity(0.05),
+            color: AppColors.goldBright.withOpacity(0.05),
             blurRadius: 20,
             spreadRadius: 2,
           )
@@ -437,7 +436,7 @@ class _BoostScreenState extends State<BoostScreen> {
           const Text(
             "SPARKING ACTIVE ⚡",
             style: TextStyle(
-              color: AppColors.primaryDark,
+              color: AppColors.goldBright,
               fontSize: 16,
               fontWeight: FontWeight.bold,
               letterSpacing: 2,
@@ -467,7 +466,7 @@ class _BoostScreenState extends State<BoostScreen> {
               child: LinearProgressIndicator(
                 value: progress,
                 backgroundColor: Colors.white.withOpacity(0.1),
-                valueColor: const AlwaysStoppedAnimation<Color>(AppColors.primaryDark),
+                valueColor: const AlwaysStoppedAnimation<Color>(AppColors.goldBright),
               ),
             ),
           ),
@@ -494,13 +493,13 @@ class _BoostScreenState extends State<BoostScreen> {
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(28),
         gradient: const LinearGradient(
-          colors: [AppColors.primary, AppColors.primaryDark],
+          colors: [AppColors.gold, AppColors.goldBright],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
         boxShadow: [
           BoxShadow(
-            color: AppColors.primary.withOpacity(0.4),
+            color: AppColors.gold.withOpacity(0.4),
             blurRadius: 15,
             offset: const Offset(0, 5),
           )
@@ -556,7 +555,7 @@ class _BoostScreenState extends State<BoostScreen> {
             height: 16,
             child: CircularProgressIndicator(
               strokeWidth: 2,
-              color: AppColors.primaryDark,
+              color: AppColors.goldBright,
             ),
           ),
           SizedBox(width: 12),

@@ -25,5 +25,5 @@ With Razorpay **test** keys, use Razorpay's test cards and UPI ids. To grant pre
 ```bash
 cd tests/rules && npm install
 npm test                 # 30 security-rules tests (Firestore + Storage emulators)
-npm run test:functions   # matching, limits, blocking, reveal flows
+npm run test:functions   # matching, limits, blocking, Pulse likes
 ```

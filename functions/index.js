@@ -9,19 +9,23 @@
  *              → daily limits, mutual-like matching, like notifications
  *  Matches     onNewMatch → push notification
  *  Messages    onNewMessage → push notification
- *  Confessions onRevealAccepted → match + chat
+ *  Calls       onCallCreated → incoming-call push,
+ *              getTurnCredentials (Metered TURN relay for WebRTC)
+ *  Pulse       dropDailyPulse (7:30 PM IST), getPulseFeed,
+ *              submitPulseAnswer, sendPulseLike, setPinnedPulses
  *  Safety      blockUser, unmatchUser, checkDevice, registerDevice
+ *  Account     deleteAccount (wipes the user's data and login)
  *  Likes       getWhoLikedMe (full list for premium, count for free)
  *  Payments    createRazorpayOrder, verifyRazorpayPayment,
  *              revenueCatWebhook, activateBoost
- *  AI          generateAiSuggestion (Gemini key stays on the server)
  *  Upkeep      expireStatuses (hourly)
  *
  * SECRETS (set once before deploying):
  *   firebase functions:secrets:set RAZORPAY_KEY_ID
  *   firebase functions:secrets:set RAZORPAY_KEY_SECRET
  *   firebase functions:secrets:set REVENUECAT_WEBHOOK_AUTH
- *   firebase functions:secrets:set GEMINI_API_KEY
+ *   firebase functions:secrets:set METERED_DOMAIN    (e.g. sparkmate.metered.live)
+ *   firebase functions:secrets:set METERED_API_KEY   (TURN relay for voice calls)
  */
 
 const crypto = require("crypto");
@@ -29,15 +33,16 @@ const {setGlobalOptions} = require("firebase-functions");
 const {
   onDocumentCreated,
   onDocumentDeleted,
-  onDocumentUpdated,
 } = require("firebase-functions/v2/firestore");
 const {onCall, onRequest, HttpsError} = require("firebase-functions/v2/https");
 const {onSchedule} = require("firebase-functions/v2/scheduler");
-const {defineSecret, defineString} = require("firebase-functions/params");
+const {defineSecret} = require("firebase-functions/params");
 const logger = require("firebase-functions/logger");
 const {initializeApp} = require("firebase-admin/app");
 const {getFirestore, FieldValue, Timestamp} = require("firebase-admin/firestore");
 const {getMessaging} = require("firebase-admin/messaging");
+const {getAuth} = require("firebase-admin/auth");
+const {getStorage} = require("firebase-admin/storage");
 
 initializeApp();
 const db = getFirestore();
@@ -50,16 +55,29 @@ setGlobalOptions({maxInstances: 10, region: "asia-south1"});
 const RAZORPAY_KEY_ID = defineSecret("RAZORPAY_KEY_ID");
 const RAZORPAY_KEY_SECRET = defineSecret("RAZORPAY_KEY_SECRET");
 const REVENUECAT_WEBHOOK_AUTH = defineSecret("REVENUECAT_WEBHOOK_AUTH");
-const GEMINI_API_KEY = defineSecret("GEMINI_API_KEY");
-const GEMINI_MODEL = defineString("GEMINI_MODEL", {default: "gemini-2.5-flash"});
+const METERED_DOMAIN = defineSecret("METERED_DOMAIN");
+const METERED_API_KEY = defineSecret("METERED_API_KEY");
 
-const FREE_DAILY_SWIPES = 25;
+// Keep in sync with SwipeLimitService in the app.
+const FREE_DAILY_SWIPES = 30;
+const PREMIUM_DAILY_SWIPES = 1000;
 const FREE_DAILY_SUPER_LIKES = 1;
 const PREMIUM_DAILY_SUPER_LIKES = 5;
 const MAX_ACCOUNTS_PER_DEVICE = 3;
-const AI_DAILY_LIMIT = 30;
 const BOOST_MINUTES = 30;
 const FREE_LIKES_PREVIEW = 3;
+// Daily Pulse. Keep in sync with PulseService in the app.
+const FREE_DAILY_PULSE_LIKES = 5;
+const PREMIUM_DAILY_PULSE_LIKES = 20;
+const PULSE_TAKE_MAX = 120;
+const PULSE_MAX_PINNED = 3;
+const PULSE_MIN_FEED = 10; // below this, widen the radius
+const PULSE_WIDE_RADIUS_MILES = 31; // ~50 km
+const PULSE_REACTIONS = {
+  agree: "💯 100% Agree",
+  laugh: "😂 Made me laugh",
+  disagree: "🤨 Hard disagree, explain",
+};
 
 // Server-side price list. The client sends only the tier id, so a
 // modified app cannot change the price.
@@ -205,10 +223,11 @@ async function sendPush(uid, {title, body, data, channelId, priority}) {
  * Idempotent: running it twice does not duplicate anything.
  * @param {string} a
  * @param {string} b
- * @param {string} source "swipe" | "confession"
+ * @param {string} source "swipe" | "pulse"
+ * @param {object|null} pulse both people's answers, pinned in the chat
  * @return {Promise<void>}
  */
-async function createMatch(a, b, source) {
+async function createMatch(a, b, source, pulse = null) {
   const batch = db.batch();
   const now = FieldValue.serverTimestamp();
   batch.set(db.doc(`matches/${a}/users/${b}`), {matchedAt: now, source});
@@ -216,6 +235,7 @@ async function createMatch(a, b, source) {
   batch.set(db.doc(`chats/${chatIdFor(a, b)}`), {
     users: [a, b].sort(),
     createdAt: now,
+    ...(pulse ? {pulse} : {}),
   }, {merge: true});
   await batch.commit();
   logger.info(`Match created: ${a} <-> ${b} (${source})`);
@@ -252,10 +272,14 @@ async function handleSwipe(kind, event) {
     return;
   }
 
+  // Pulse Likes are counted (and limited) by sendPulseLike instead.
+  const like = event.data.data() || {};
+  const fromPulse = kind === "liked" && like.source === "pulse";
+
   // 1. Enforce daily limits atomically.
   const countRef = db.doc(`swipe_counts/${uid}`);
   const userRef = db.doc(`users/${uid}`);
-  const allowed = await db.runTransaction(async (tx) => {
+  const allowed = fromPulse || await db.runTransaction(async (tx) => {
     const [countSnap, userSnap] = await Promise.all([
       tx.get(countRef),
       tx.get(userRef),
@@ -273,7 +297,8 @@ async function handleSwipe(kind, event) {
       if ((counts.superLikes || 0) >= max) return false;
       counts.superLikes = (counts.superLikes || 0) + 1;
     } else {
-      if (!premium && (counts.count || 0) >= FREE_DAILY_SWIPES) return false;
+      const max = premium ? PREMIUM_DAILY_SWIPES : FREE_DAILY_SWIPES;
+      if ((counts.count || 0) >= max) return false;
       counts.count = (counts.count || 0) + 1;
     }
     tx.set(countRef, {
@@ -295,10 +320,30 @@ async function handleSwipe(kind, event) {
   if (await isBlockedEitherWay(uid, otherUid)) return;
 
   // 2. Reverse index so "Who liked you" never needs to scan all users.
-  await db.doc(`likes_received/${otherUid}/from/${uid}`).set({
+  //    A Pulse Like also carries the answer it was for, so the Likes tab
+  //    can show why.
+  const received = {
     at: FieldValue.serverTimestamp(),
     superLike: kind === "superLiked",
-  });
+  };
+  if (fromPulse) {
+    const [promptSnap, answerSnap] = await Promise.all([
+      db.doc(`daily_prompts/${like.promptId}`).get(),
+      db.doc(`daily_prompts/${like.promptId}/answers/${otherUid}`).get(),
+    ]);
+    const prompt = promptSnap.data() || {};
+    const answer = answerSnap.data() || {};
+    const opt = pulseOption(prompt, answer.option);
+    Object.assign(received, {
+      source: "pulse",
+      reactionTag: like.reactionTag || "",
+      promptId: like.promptId || "",
+      question: prompt.questionText || "",
+      optionLabel: opt ? `${opt.emoji} ${opt.label}` : "",
+      take: answer.take || "",
+    });
+  }
+  await db.doc(`likes_received/${otherUid}/from/${uid}`).set(received);
 
   // 3. Mutual like → match.
   const [theyLiked, theySuperLiked] = await Promise.all([
@@ -306,13 +351,25 @@ async function handleSwipe(kind, event) {
     db.doc(`swipes/${otherUid}/superLiked/${uid}`).get(),
   ]);
   if (theyLiked.exists || theySuperLiked.exists) {
-    await createMatch(uid, otherUid, "swipe");
+    const theirs = theyLiked.exists ? theyLiked.data() : {};
+    const promptId = fromPulse ? like.promptId :
+      theirs.source === "pulse" ? theirs.promptId : null;
+    const pulse = promptId ? await pulseChatContext(promptId, uid, otherUid) : null;
+    await createMatch(uid, otherUid, pulse ? "pulse" : "swipe", pulse);
     return; // onNewMatch sends the "It's a match" push
   }
 
   // 4. No match yet → tell the other person.
   const likerName = await getName(uid);
-  if (kind === "superLiked") {
+  if (fromPulse) {
+    const reaction = PULSE_REACTIONS[like.reactionTag] || "a like";
+    await sendPush(otherUid, {
+      title: "Someone liked your Pulse answer ⚡",
+      body: `${likerName} reacted ${reaction} to your take.`,
+      data: {type: "like", likerUserId: uid},
+      channelId: "likes",
+    });
+  } else if (kind === "superLiked") {
     await sendPush(otherUid, {
       title: "Someone Super Liked you! 🌟",
       body: `${likerName} thinks you're super! Tap to see who.`,
@@ -398,7 +455,7 @@ exports.onNewMessage = onDocumentCreated(
 
       let preview = message.text || "";
       if (message.type === "image") preview = "📷 Photo";
-      if (message.type === "gif") preview = "🎬 GIF";
+      if (message.type === "voice") preview = "🎤 Voice message";
       if (preview.length > 100) preview = preview.substring(0, 100) + "...";
 
       const senderName = await getName(message.senderId);
@@ -413,6 +470,51 @@ exports.onNewMessage = onDocumentCreated(
         },
         channelId: "messages",
       });
+    },
+);
+
+// Rings the callee's phone when the app isn't open. In the app the call
+// screen opens from a Firestore listener instead.
+exports.onCallCreated = onDocumentCreated(
+    "calls/{callId}",
+    async (event) => {
+      const call = event.data && event.data.data();
+      if (!call || call.status !== "ringing") return;
+      const {callerId, calleeId} = call;
+      if (!callerId || !calleeId || callerId === calleeId) return;
+      const match = await db.doc(`matches/${calleeId}/users/${callerId}`).get();
+      if (!match.exists) return;
+      const callerName = await getName(callerId);
+      await sendPush(calleeId, {
+        title: `${callerName} is calling`,
+        body: "Incoming SparkMate voice call. Tap to answer.",
+        data: {type: "call", callId: event.params.callId, callerId},
+        channelId: "messages",
+      });
+    },
+);
+
+// TURN relay servers for voice calls. Most mobile networks block direct
+// phone-to-phone connections, so calls are relayed through Metered
+// (free plan). The API key stays here; the app only gets the relay list.
+exports.getTurnCredentials = onCall(
+    {invoker: "public", secrets: [METERED_DOMAIN, METERED_API_KEY]},
+    async (request) => {
+      requireAuth(request);
+      const domain = METERED_DOMAIN.value().trim()
+          .replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+      const key = encodeURIComponent(METERED_API_KEY.value().trim());
+      const res = await fetch(
+          `https://${domain}/api/v1/turn/credentials?apiKey=${key}`);
+      if (!res.ok) {
+        logger.error(`Metered TURN request failed: ${res.status}`);
+        throw new HttpsError("unavailable", "Call relay unavailable.");
+      }
+      const servers = await res.json();
+      if (!Array.isArray(servers)) {
+        throw new HttpsError("internal", "Unexpected relay response.");
+      }
+      return {iceServers: servers};
     },
 );
 
@@ -436,19 +538,479 @@ exports.onProfileViewed = onDocumentCreated(
 );
 
 // ═══════════════════════════════════════════════════════════════════════
-// CONFESSIONS: accepting a reveal request creates the match
+// DAILY PULSE: one playful either/or question a day, dropped at 7:30 PM
+// IST. You answer first, then you can read (and like) everyone else's.
 // ═══════════════════════════════════════════════════════════════════════
 
-exports.onRevealAccepted = onDocumentUpdated(
-    "reveal_requests/{requestId}",
-    async (event) => {
-      const before = event.data.before.data();
-      const after = event.data.after.data();
-      if (before.status !== "pending" || after.status !== "matched") return;
-      if (await isBlockedEitherWay(after.fromUid, after.toUid)) return;
-      await createMatch(after.fromUid, after.toUid, "confession");
+// The pool the daily question is picked from, in order, so the schedule
+// runs on autopilot. To run a specific question on a given day, create
+// daily_prompts/{YYYY-MM-DD} yourself before 7:30 PM IST that day.
+const PULSE_PROMPTS = [
+  ["Ideal Sunday?", ["😴", "Sleep till noon"], ["🚗", "6 AM road trip"]],
+  ["Texting style?", ["⚡", "Reply in 2 seconds"], ["🐢", "3 business days later"]],
+  ["First date spot?", ["🍢", "Street food stall"], ["🌇", "Aesthetic rooftop café"]],
+  ["Voice notes are…", ["🎙️", "Super convenient"], ["🙉", "A podcast nobody asked for"]],
+  ["Midnight plans?", ["👻", "Horror movie"], ["📺", "Comfort sitcom rewatch"]],
+  ["Chai or coffee?", ["🍵", "Cutting chai forever"], ["☕", "Cold brew everything"]],
+  ["Trip planning?", ["🗂️", "Spreadsheet itinerary"], ["🎲", "Book it and wing it"]],
+  ["Party mode?", ["🕺", "First on the dance floor"], ["🐶", "Hanging out with the host's dog"]],
+  ["Mountains or beach?", ["🏔️", "Mountains, with a hoodie"], ["🏖️", "Beach, with sunscreen"]],
+  ["Splitting the bill?", ["🤝", "Always split it"], ["🔁", "Take turns paying"]],
+  ["Pineapple on pizza?", ["🍍", "Absolutely yes"], ["🚫", "A crime"]],
+  ["Morning person?", ["🌅", "Up before the alarm"], ["⏰", "Snooze five times"]],
+  ["Weekend energy?", ["🎉", "Plans every night"], ["🛋️", "Do absolutely nothing"]],
+  ["Phone calls?", ["📞", "Just call me"], ["💬", "This could've been a text"]],
+  ["Ordering food?", ["🔁", "Same dish every time"], ["🧪", "Something new always"]],
+  ["Movie theatre seat?", ["🎬", "Front-row chaos"], ["🍿", "Back-row corner"]],
+  ["Getting ready?", ["⏱️", "10 minutes flat"], ["💅", "An hour, minimum"]],
+  ["Gym or not?", ["🏋️", "Gym rat"], ["🚶", "My steps count"]],
+  ["Music in the car?", ["🎤", "Loud singalong"], ["🎧", "Quiet lo-fi"]],
+  ["Spice level?", ["🌶️", "Extra spicy, no regrets"], ["🥛", "Mild, I need my tongue"]],
+  ["Messy or tidy?", ["🧺", "Organised chaos"], ["🧼", "Everything has a place"]],
+  ["Birthday plans?", ["🎂", "Big party"], ["🕯️", "Small dinner, close people"]],
+  ["Rainy day?", ["🌧️", "Walk in the rain"], ["🪟", "Pakoras by the window"]],
+  ["Fights in a relationship?", ["🗣️", "Talk it out now"], ["🧊", "Cool off, talk tomorrow"]],
+  ["Holiday photos?", ["📸", "500 photos a day"], ["👀", "Just live in the moment"]],
+  ["Pets?", ["🐕", "Dog person"], ["🐈", "Cat person"]],
+  ["Late-night cravings?", ["🍜", "Maggi at 2 AM"], ["🍨", "Ice cream straight from the tub"]],
+  ["Social media?", ["📱", "Post everything"], ["🕶️", "Lurk only"]],
+  ["Surprises?", ["🎁", "Love them"], ["😬", "Tell me in advance, please"]],
+  ["Ideal vacation?", ["🏙️", "City, museums, cafés"], ["🌲", "Cabin, no Wi-Fi"]],
+];
+
+const IST_OFFSET_MS = 330 * 60 * 1000;
+const PULSE_DROP_MS = (19 * 60 + 30) * 60 * 1000; // 7:30 PM
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * The Pulse that is live right now. Each one runs from 7:30 PM IST for
+ * 24 hours and is keyed by the IST date it started on (YYYY-MM-DD).
+ * The app computes the same key (PulseService.currentKey).
+ * @param {number} now epoch ms
+ * @return {{key: string, startsAt: number, expiresAt: number}}
+ */
+function currentPulseWindow(now = Date.now()) {
+  const key = new Date(now + IST_OFFSET_MS - PULSE_DROP_MS)
+      .toISOString().slice(0, 10);
+  const startsAt = Date.parse(`${key}T00:00:00Z`) - IST_OFFSET_MS + PULSE_DROP_MS;
+  return {key, startsAt, expiresAt: startsAt + DAY_MS};
+}
+
+/**
+ * Returns the live prompt, creating it from PULSE_PROMPTS if nobody
+ * scheduled one by hand.
+ * @param {{key: string, startsAt: number, expiresAt: number}} win
+ * @return {Promise<object>} prompt data
+ */
+async function ensurePulsePrompt(win) {
+  const ref = db.doc(`daily_prompts/${win.key}`);
+  const snap = await ref.get();
+  if (snap.exists) return snap.data();
+  const day = Math.floor(Date.parse(`${win.key}T00:00:00Z`) / DAY_MS);
+  const [questionText, a, b] = PULSE_PROMPTS[day % PULSE_PROMPTS.length];
+  const prompt = {
+    questionText,
+    optionA: {emoji: a[0], label: a[1]},
+    optionB: {emoji: b[0], label: b[1]},
+    startsAt: Timestamp.fromMillis(win.startsAt),
+    expiresAt: Timestamp.fromMillis(win.expiresAt),
+    answerCount: 0,
+  };
+  try {
+    await ref.create(prompt);
+    return prompt;
+  } catch (e) {
+    if (e.code !== 6) throw e; // 6 = ALREADY_EXISTS: someone beat us to it
+    return (await ref.get()).data();
+  }
+}
+
+/**
+ * The {emoji, label} for "A" or "B".
+ * @param {object} prompt
+ * @param {string} option
+ * @return {{emoji: string, label: string}|null}
+ */
+function pulseOption(prompt, option) {
+  if (option === "A") return prompt.optionA || null;
+  if (option === "B") return prompt.optionB || null;
+  return null;
+}
+
+/**
+ * Both people's answers to one Pulse, for the card pinned in a new chat.
+ * @param {string} promptId
+ * @param {string} a
+ * @param {string} b
+ * @return {Promise<object|null>}
+ */
+async function pulseChatContext(promptId, a, b) {
+  const [promptSnap, aSnap, bSnap] = await Promise.all([
+    db.doc(`daily_prompts/${promptId}`).get(),
+    db.doc(`daily_prompts/${promptId}/answers/${a}`).get(),
+    db.doc(`daily_prompts/${promptId}/answers/${b}`).get(),
+  ]);
+  if (!promptSnap.exists) return null;
+  const prompt = promptSnap.data();
+  const answers = {};
+  for (const [uid, snap] of [[a, aSnap], [b, bSnap]]) {
+    if (!snap.exists) continue;
+    const opt = pulseOption(prompt, snap.data().option) || {};
+    answers[uid] = {
+      emoji: opt.emoji || "",
+      label: opt.label || "",
+      take: snap.data().take || "",
+    };
+  }
+  return {promptId, question: prompt.questionText, answers};
+}
+
+/**
+ * Prompt fields the app needs.
+ * @param {string} id
+ * @param {object} p
+ * @return {object}
+ */
+function publicPrompt(id, p) {
+  return {
+    id,
+    question: p.questionText,
+    optionA: p.optionA,
+    optionB: p.optionB,
+    startsAt: p.startsAt.toMillis(),
+    expiresAt: p.expiresAt.toMillis(),
+  };
+}
+
+/**
+ * Distance in miles between two points (the app shows miles too).
+ * @param {number} lat1
+ * @param {number} lng1
+ * @param {number} lat2
+ * @param {number} lng2
+ * @return {number}
+ */
+function milesBetween(lat1, lng1, lat2, lng2) {
+  const rad = (d) => d * Math.PI / 180;
+  const dLat = rad(lat2 - lat1);
+  const dLng = rad(lng2 - lng1);
+  const h = Math.sin(dLat / 2) ** 2 +
+    Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 3958.8 * 2 * Math.asin(Math.sqrt(h));
+}
+
+/**
+ * Same gender filter as the Discover deck.
+ * @param {string} interestedIn
+ * @param {string} gender
+ * @return {boolean}
+ */
+function wantsGender(interestedIn, gender) {
+  if (!interestedIn || interestedIn === "Everyone") return true;
+  const map = {
+    "Men": "Man", "Man": "Man",
+    "Women": "Woman", "Woman": "Woman",
+    "Non-binary people": "Non-binary", "Non-binary": "Non-binary",
+  };
+  return (gender || "") === (map[interestedIn] || interestedIn);
+}
+
+/**
+ * Pulse Likes the user has left for this Pulse.
+ * @param {object|undefined} counts pulse_counts doc
+ * @param {string} key current Pulse key
+ * @param {boolean} premium
+ * @return {number}
+ */
+function pulseLikesLeft(counts, key, premium) {
+  const limit = premium ? PREMIUM_DAILY_PULSE_LIKES : FREE_DAILY_PULSE_LIKES;
+  const used = counts && counts.promptId === key ? (counts.likes || 0) : 0;
+  return Math.max(0, limit - used);
+}
+
+// 7:30 PM IST: make sure today's question exists and tell everyone.
+exports.dropDailyPulse = onSchedule(
+    {schedule: "30 19 * * *", timeZone: "Asia/Kolkata"},
+    async () => {
+      // Run a minute late-proof: the window may still be the previous
+      // one for a few ms right at 19:30:00, so look slightly ahead.
+      const win = currentPulseWindow(Date.now() + 60 * 1000);
+      const prompt = await ensurePulsePrompt(win);
+      const a = prompt.optionA || {};
+      const b = prompt.optionB || {};
+      await messaging.send({
+        topic: "daily_pulse",
+        notification: {
+          title: "Today's Pulse is live ⚡",
+          body: `${prompt.questionText} ${a.emoji} ${a.label} or ${b.emoji} ${b.label}?`,
+        },
+        data: {type: "pulse", promptId: win.key},
+        android: {notification: {channelId: "pulse", sound: "default"}},
+        apns: {payload: {aps: {sound: "default"}}},
+      });
+      logger.info(`Daily Pulse ${win.key} dropped: ${prompt.questionText}`);
     },
 );
+
+exports.submitPulseAnswer = onCall({invoker: "public"}, async (request) => {
+  const uid = requireAuth(request);
+  const {promptId, option} = request.data || {};
+  if (option !== "A" && option !== "B") {
+    throw new HttpsError("invalid-argument", "Pick a side first.");
+  }
+  const rawTake = (request.data && request.data.take) || "";
+  if (typeof rawTake !== "string") {
+    throw new HttpsError("invalid-argument", "Invalid take.");
+  }
+  const take = rawTake.replace(/\s+/g, " ").trim();
+  if ([...take].length > PULSE_TAKE_MAX) {
+    throw new HttpsError("invalid-argument",
+        `Keep your take under ${PULSE_TAKE_MAX} characters.`);
+  }
+
+  const win = currentPulseWindow();
+  if (promptId !== win.key) {
+    throw new HttpsError("failed-precondition",
+        "That Pulse has ended. Pull down to load today's.");
+  }
+  const me = await db.doc(`users/${uid}`).get();
+  if (me.exists && me.data().isBanned === true) {
+    throw new HttpsError("permission-denied", "Your account is suspended.");
+  }
+
+  const prompt = await ensurePulsePrompt(win);
+  const opt = pulseOption(prompt, option);
+  try {
+    await db.doc(`daily_prompts/${win.key}/answers/${uid}`).create({
+      uid, option, take, createdAt: FieldValue.serverTimestamp(),
+    });
+  } catch (e) {
+    if (e.code === 6) {
+      throw new HttpsError("already-exists", "You've already answered today's Pulse.");
+    }
+    throw e;
+  }
+  await Promise.all([
+    db.doc(`users/${uid}/pulse_history/${win.key}`).set({
+      question: prompt.questionText,
+      option,
+      optionEmoji: opt.emoji,
+      optionLabel: opt.label,
+      take,
+      answeredAt: FieldValue.serverTimestamp(),
+    }),
+    // Public "Active today" flag for the Discover deck (no answer in it).
+    db.doc(`users/${uid}`).set({pulseActive: win.key}, {merge: true}),
+    db.doc(`daily_prompts/${win.key}`).update({answerCount: FieldValue.increment(1)}),
+  ]);
+  return {ok: true};
+});
+
+// Today's Pulse plus the feed. Answers are only sent once the caller has
+// answered themselves ("give to get"); before that, just a count and a
+// few photos to blur.
+exports.getPulseFeed = onCall(
+    {invoker: "public", memory: "512MiB"},
+    async (request) => {
+      const uid = requireAuth(request);
+      const win = currentPulseWindow();
+      const [prompt, meSnap, mineSnap, countSnap] = await Promise.all([
+        ensurePulsePrompt(win),
+        db.doc(`users/${uid}`).get(),
+        db.doc(`daily_prompts/${win.key}/answers/${uid}`).get(),
+        db.doc(`pulse_counts/${uid}`).get(),
+      ]);
+      const me = meSnap.data() || {};
+      const premium = isPremiumActive(me);
+      const mine = mineSnap.exists ? mineSnap.data() : null;
+
+      const answersSnap = await db.collection(`daily_prompts/${win.key}/answers`)
+          .orderBy("createdAt", "desc").limit(300).get();
+      const answers = answersSnap.docs.filter((d) => d.id !== uid);
+
+      // People already liked, passed, matched or blocked don't show up.
+      const ids = (path) => db.collection(path).select().get()
+          .then((s) => s.docs.map((d) => d.id));
+      const seen = new Set((await Promise.all([
+        ids(`swipes/${uid}/liked`),
+        ids(`swipes/${uid}/superLiked`),
+        ids(`swipes/${uid}/passed`),
+        ids(`matches/${uid}/users`),
+        ids(`users/${uid}/blocked_users`),
+      ])).flat());
+      const fresh = answers.filter((d) => !seen.has(d.id));
+
+      const [profiles, theirBlocks] = fresh.length ? await Promise.all([
+        db.getAll(...fresh.map((d) => db.doc(`users/${d.id}`))),
+        db.getAll(...fresh.map((d) => db.doc(`users/${d.id}/blocked_users/${uid}`))),
+      ]) : [[], []];
+
+      const filters = me.filters || {};
+      const minAge = Number(filters.minAge) || 18;
+      const maxAge = Number(filters.maxAge) || 60;
+      const maxDistance = Number(filters.maxDistance) || 100;
+      const myLat = typeof me.latitude === "number" ? me.latitude : null;
+      const myLng = typeof me.longitude === "number" ? me.longitude : null;
+
+      const people = [];
+      fresh.forEach((answer, i) => {
+        const p = profiles[i];
+        if (!p.exists || theirBlocks[i].exists) return;
+        const d = p.data();
+        if (d.isBanned === true || d.isGhostMode === true) return;
+        if (d.settings && d.settings.isLocationHidden === true) return;
+        if (!wantsGender(filters.interestedIn, d.gender)) return;
+        const age = Number(d.age) || 0;
+        if (age > 0 && (age < minAge || age > maxAge)) return;
+        let miles = null;
+        if (myLat !== null && typeof d.latitude === "number" &&
+            typeof d.longitude === "number") {
+          miles = milesBetween(myLat, myLng, d.latitude, d.longitude);
+        }
+        const a = answer.data();
+        people.push({
+          uid: answer.id,
+          name: d.name || "",
+          age: age || null,
+          photoUrl: d.photoUrl || "",
+          verified: d.verificationStatus === "verified",
+          miles,
+          option: a.option,
+          take: a.take || "",
+          createdAt: a.createdAt ? a.createdAt.toMillis() : 0,
+        });
+      });
+
+      // Small user base: widen the radius rather than show an empty feed.
+      const within = (r) => people.filter((p) => p.miles === null || p.miles <= r);
+      let feed = within(maxDistance);
+      let expanded = false;
+      if (feed.length < PULSE_MIN_FEED && maxDistance < PULSE_WIDE_RADIUS_MILES) {
+        feed = within(PULSE_WIDE_RADIUS_MILES);
+        expanded = true;
+      }
+      if (feed.length < PULSE_MIN_FEED && feed.length < people.length) {
+        feed = people;
+        expanded = true;
+      }
+
+      const result = {
+        prompt: {...publicPrompt(win.key, prompt), answerCount: prompt.answerCount || 0},
+        myAnswer: mine ? {option: mine.option, take: mine.take || ""} : null,
+        likesLeft: pulseLikesLeft(countSnap.data(), win.key, premium),
+        likesLimit: premium ? PREMIUM_DAILY_PULSE_LIKES : FREE_DAILY_PULSE_LIKES,
+        count: feed.length,
+        expanded,
+      };
+
+      if (!mine) {
+        result.previews = feed.map((p) => p.photoUrl).filter(Boolean).slice(0, 6);
+        result.cards = [];
+        return result;
+      }
+
+      result.cards = feed.map((p) => ({
+        uid: p.uid,
+        name: p.name,
+        age: p.age,
+        photoUrl: p.photoUrl,
+        verified: p.verified,
+        distanceMiles: p.miles === null ? null : Math.round(p.miles * 10) / 10,
+        option: p.option,
+        take: p.take,
+        createdAt: p.createdAt,
+        vibe: p.option === mine.option ? "matched" : "clashed",
+      }));
+      // For the "Matched Vibes on Pulse" tag in Discover.
+      result.vibes = Object.fromEntries(answers.map((d) =>
+        [d.id, d.data().option === mine.option ? "matched" : "clashed"]));
+      return result;
+    },
+);
+
+// A reaction on someone's answer: sends them a Like that carries the
+// answer and reaction, through the usual match logic in handleSwipe.
+exports.sendPulseLike = onCall({invoker: "public"}, async (request) => {
+  const uid = requireAuth(request);
+  const target = requireUid(request.data && request.data.targetUid, "targetUid");
+  const reaction = request.data && request.data.reaction;
+  if (target === uid) throw new HttpsError("invalid-argument", "That's you!");
+  if (!Object.prototype.hasOwnProperty.call(PULSE_REACTIONS, reaction)) {
+    throw new HttpsError("invalid-argument", "Unknown reaction.");
+  }
+
+  const win = currentPulseWindow();
+  const [mine, theirs, liked, superLiked] = await Promise.all([
+    db.doc(`daily_prompts/${win.key}/answers/${uid}`).get(),
+    db.doc(`daily_prompts/${win.key}/answers/${target}`).get(),
+    db.doc(`swipes/${uid}/liked/${target}`).get(),
+    db.doc(`swipes/${uid}/superLiked/${target}`).get(),
+  ]);
+  if (!mine.exists) {
+    throw new HttpsError("failed-precondition", "Answer today's Pulse first.");
+  }
+  if (!theirs.exists || await isBlockedEitherWay(uid, target)) {
+    throw new HttpsError("not-found", "This answer is no longer available.");
+  }
+  if (liked.exists || superLiked.exists) {
+    throw new HttpsError("already-exists", "You've already liked them.");
+  }
+
+  const countRef = db.doc(`pulse_counts/${uid}`);
+  const left = await db.runTransaction(async (tx) => {
+    const [countSnap, meSnap] = await Promise.all([
+      tx.get(countRef), tx.get(db.doc(`users/${uid}`)),
+    ]);
+    if (meSnap.exists && meSnap.data().isBanned === true) return -1;
+    const remaining = pulseLikesLeft(countSnap.data(), win.key,
+        isPremiumActive(meSnap.data()));
+    if (remaining <= 0) return -1;
+    const used = countSnap.exists && countSnap.data().promptId === win.key ?
+      (countSnap.data().likes || 0) : 0;
+    tx.set(countRef, {promptId: win.key, likes: used + 1});
+    return remaining - 1;
+  });
+  if (left < 0) {
+    throw new HttpsError("resource-exhausted",
+        "You've used all your Pulse Likes for today.");
+  }
+
+  await db.doc(`swipes/${uid}/liked/${target}`).set({
+    timestamp: FieldValue.serverTimestamp(),
+    source: "pulse",
+    promptId: win.key,
+    pulseAnswerId: `${win.key}_${target}`,
+    reactionTag: reaction,
+  });
+  return {ok: true, likesLeft: left};
+});
+
+// Up to three past answers shown on the profile. Copied from the user's
+// own history so nobody can pin an answer they never gave.
+exports.setPinnedPulses = onCall({invoker: "public"}, async (request) => {
+  const uid = requireAuth(request);
+  const raw = request.data && request.data.promptIds;
+  if (!Array.isArray(raw) || raw.length > PULSE_MAX_PINNED ||
+      raw.some((id) => typeof id !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(id))) {
+    throw new HttpsError("invalid-argument",
+        `Pick up to ${PULSE_MAX_PINNED} answers.`);
+  }
+  const promptIds = [...new Set(raw)];
+  const snaps = promptIds.length ? await db.getAll(
+      ...promptIds.map((id) => db.doc(`users/${uid}/pulse_history/${id}`))) : [];
+  const pinned = snaps.filter((s) => s.exists).map((s) => {
+    const h = s.data();
+    return {
+      promptId: s.id,
+      question: h.question || "",
+      optionEmoji: h.optionEmoji || "",
+      optionLabel: h.optionLabel || "",
+      take: h.take || "",
+    };
+  });
+  await db.doc(`users/${uid}`).set({pinnedPulses: pinned}, {merge: true});
+  return {pinned};
+});
 
 // ═══════════════════════════════════════════════════════════════════════
 // SAFETY: block, unmatch, device checks
@@ -479,6 +1041,86 @@ exports.unmatchUser = onCall({invoker: "public"}, async (request) => {
   await removeMatchAndChat(uid, target);
   return {ok: true};
 });
+
+// ═══════════════════════════════════════════════════════════════════════
+// ACCOUNT: permanent deletion
+// ═══════════════════════════════════════════════════════════════════════
+
+/**
+ * Deletes every document matching a query, in batches.
+ * @param {FirebaseFirestore.Query} query
+ * @return {Promise<void>}
+ */
+async function deleteQuery(query) {
+  const snap = await query.get();
+  await Promise.all(snap.docs.map((d) => db.recursiveDelete(d.ref)));
+}
+
+// Permanently deletes the caller's account: profile, photos, matches,
+// chats, swipes, likes, Pulse answers, stories and finally the login itself.
+// Device records are kept so deleting and re-creating accounts can't be
+// used to get around bans or the per-device account limit.
+exports.deleteAccount = onCall(
+    {invoker: "public", timeoutSeconds: 300, memory: "512MiB"},
+    async (request) => {
+      const uid = requireAuth(request);
+      logger.info(`Deleting account ${uid}`);
+
+      // 1. Matches and the chats that belong to them.
+      const matches = await db.collection(`matches/${uid}/users`).get();
+      for (const m of matches.docs) {
+        await removeMatchAndChat(uid, m.id);
+      }
+
+      // 2. Likes this user gave, as seen by the people they liked.
+      for (const kind of ["liked", "superLiked"]) {
+        const given = await db.collection(`swipes/${uid}/${kind}`).get();
+        const batch = db.batch();
+        given.docs.forEach((d) => {
+          batch.delete(db.doc(`likes_received/${d.id}/from/${uid}`));
+        });
+        if (!given.empty) await batch.commit();
+      }
+
+      // 3. Everything stored under the user's own id.
+      await Promise.all([
+        db.recursiveDelete(db.doc(`swipes/${uid}`)),
+        db.recursiveDelete(db.doc(`matches/${uid}`)),
+        db.recursiveDelete(db.doc(`likes_received/${uid}`)),
+        db.recursiveDelete(db.doc(`views/${uid}`)),
+        db.doc(`swipe_counts/${uid}`).delete(),
+        db.doc(`pulse_counts/${uid}`).delete(),
+      ]);
+
+      // Pulse answers live under each day's prompt; the history says which.
+      const history = await db.collection(`users/${uid}/pulse_history`).get();
+      await Promise.all(history.docs.map((h) =>
+        db.doc(`daily_prompts/${h.id}/answers/${uid}`).delete()));
+
+      // 4. Content they posted.
+      await Promise.all([
+        deleteQuery(db.collection("stories").where("uid", "==", uid)),
+        deleteQuery(db.collection("notifications").where("to", "==", uid)),
+      ]);
+
+      // 5. Photos in Cloud Storage.
+      const bucket = getStorage().bucket();
+      await Promise.all([
+        bucket.deleteFiles({prefix: `user_photos/${uid}/`}),
+        bucket.deleteFiles({prefix: `profile_images/${uid}.jpg`}),
+        bucket.deleteFiles({prefix: `stories/${uid}_`}),
+      ]).catch((e) => logger.warn(`Storage cleanup for ${uid}: ${e}`));
+
+      // 6. The profile (with private info and block list), then the login.
+      await db.recursiveDelete(db.doc(`users/${uid}`));
+      try {
+        await getAuth().deleteUser(uid);
+      } catch (e) {
+        if (e.code !== "auth/user-not-found") throw e;
+      }
+      return {ok: true};
+    },
+);
 
 /**
  * Hashes a device id so raw hardware ids are never stored.
@@ -554,7 +1196,17 @@ exports.getWhoLikedMe = onCall({invoker: "public"}, async (request) => {
       db.doc(`users/${uid}/blocked_users/${doc.id}`).get(),
     ]);
     if (!liked.exists && !passed.exists && !blocked.exists) {
-      candidates.push({uid: doc.id, superLike: doc.data().superLike === true});
+      const d = doc.data();
+      candidates.push({
+        uid: doc.id,
+        superLike: d.superLike === true,
+        pulse: d.source === "pulse" ? {
+          reaction: PULSE_REACTIONS[d.reactionTag] || "",
+          question: d.question || "",
+          optionLabel: d.optionLabel || "",
+          take: d.take || "",
+        } : null,
+      });
     }
   }
 
@@ -567,9 +1219,9 @@ exports.getWhoLikedMe = onCall({invoker: "public"}, async (request) => {
       visible.map((c) => db.doc(`users/${c.uid}`).get()),
   );
   const users = profiles
-      .map((p, i) => ({p, superLike: visible[i].superLike}))
+      .map((p, i) => ({p, superLike: visible[i].superLike, pulse: visible[i].pulse}))
       .filter(({p}) => p.exists && p.data().isBanned !== true)
-      .map(({p, superLike}) => {
+      .map(({p, superLike, pulse}) => {
         const d = p.data();
         return {
           uid: p.id,
@@ -580,6 +1232,7 @@ exports.getWhoLikedMe = onCall({invoker: "public"}, async (request) => {
           verificationStatus: d.verificationStatus || null,
           location: d.location || "",
           superLike,
+          pulse,
         };
       });
   return {
@@ -807,75 +1460,6 @@ exports.activateBoost = onCall({invoker: "public"}, async (request) => {
     return {active: true, boostExpiresAt: expires.toMillis()};
   });
 });
-
-// ═══════════════════════════════════════════════════════════════════════
-// AI SUGGESTIONS (Gemini key never ships in the app)
-// ═══════════════════════════════════════════════════════════════════════
-
-exports.generateAiSuggestion = onCall(
-    {secrets: [GEMINI_API_KEY], invoker: "public"},
-    async (request) => {
-      const uid = requireAuth(request);
-      const {kind} = request.data || {};
-      const otherUid = requireUid(request.data && request.data.otherUserId, "otherUserId");
-      if (kind !== "icebreaker" && kind !== "meetup") {
-        throw new HttpsError("invalid-argument", "Unknown suggestion type.");
-      }
-
-      const match = await db.doc(`matches/${uid}/users/${otherUid}`).get();
-      if (!match.exists) throw new HttpsError("permission-denied", "Not matched.");
-
-      // Per-user daily cap to protect the API bill.
-      const usageRef = db.doc(`ai_usage/${uid}`);
-      const ok = await db.runTransaction(async (tx) => {
-        const snap = await tx.get(usageRef);
-        const today = todayKey();
-        const used = snap.exists && snap.data().date === today ? snap.data().count : 0;
-        if (used >= AI_DAILY_LIMIT) return false;
-        tx.set(usageRef, {date: today, count: used + 1});
-        return true;
-      });
-      if (!ok) throw new HttpsError("resource-exhausted", "Daily AI limit reached.");
-
-      const other = (await db.doc(`users/${otherUid}`).get()).data() || {};
-      const name = String(other.name || "them").slice(0, 50);
-      const bio = String(other.bio || "").slice(0, 500);
-      const interests = (Array.isArray(other.interests) ? other.interests : [])
-          .slice(0, 10).map((i) => String(i).slice(0, 40)).join(", ");
-
-      const prompt = kind === "icebreaker" ?
-        `You are a witty, charming dating app assistant. Write one short, casual opening message to ${name}. ` +
-        `Their bio: "${bio}". Their interests: ${interests}. ` +
-        `Under 2 sentences, no quotes, no extra commentary, easy to reply to.` :
-        `You are a fun dating app assistant. Suggest one casual, low-pressure first date to ${name} ` +
-        `that loosely fits their interests: ${interests}. ` +
-        `Write exactly the message to send, under 2 sentences, no quotes, no extra commentary.`;
-
-      try {
-        const res = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL.value()}:generateContent`,
-            {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-                "x-goog-api-key": GEMINI_API_KEY.value(),
-              },
-              body: JSON.stringify({contents: [{parts: [{text: prompt}]}]}),
-            },
-        );
-        const json = await res.json();
-        const text = json && json.candidates && json.candidates[0] &&
-          json.candidates[0].content && json.candidates[0].content.parts &&
-          json.candidates[0].content.parts[0] &&
-          json.candidates[0].content.parts[0].text;
-        if (!res.ok || !text) throw new Error(JSON.stringify(json).slice(0, 300));
-        return {text: text.trim()};
-      } catch (error) {
-        logger.error(`Gemini call failed: ${error.message}`);
-        throw new HttpsError("unavailable", "AI suggestion unavailable.");
-      }
-    },
-);
 
 // ═══════════════════════════════════════════════════════════════════════
 // UPKEEP: turn off expired premium and boosts

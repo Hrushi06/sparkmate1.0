@@ -1,9 +1,15 @@
-import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:sparkmate/data/profile_options.dart';
 import 'package:sparkmate/screens/premium_paywall_screen.dart';
 import 'package:sparkmate/theme/app_colors.dart';
+import 'package:sparkmate/theme/app_type.dart';
+import 'package:sparkmate/widgets/spark_ui.dart';
 
+/// Discovery preferences. Saved under `filters` on the user's doc and read
+/// by the swipe deck. Empty lists mean "anyone".
 class FilterScreen extends StatefulWidget {
   const FilterScreen({super.key});
 
@@ -12,324 +18,487 @@ class FilterScreen extends StatefulWidget {
 }
 
 class _FilterScreenState extends State<FilterScreen> {
-  String interestedIn = "Everyone";
-  RangeValues ageRange = const RangeValues(18, 35);
-  double minHeight = 140;
-  double maxDistance = 50; // miles
-  
-  String religionFilter = "Any";
-  String smokingFilter = "Any";
-  String educationFilter = "Any";
-  String professionFilter = "Any";
-  String interestFilter = "";
+  static const _genders = ['Men', 'Women', 'Non-binary people', 'Everyone'];
+  static const _ageMin = 18.0, _ageMax = 60.0;
+  static const _distMin = 2.0, _distMax = 100.0;
 
-  bool isPremium = false;
-  bool isLoading = false;
+  bool _loading = true;
+  bool _saving = false;
+  bool _isPremium = false;
+  bool _showAllLanguages = false;
 
-  final List<String> religionOptions = [
-    "Any", "Christian", "Muslim", "Hindu", "Buddhist", 
-    "Jewish", "Spiritual", "Agnostic", "Atheist", "Other"
-  ];
+  String _interestedIn = 'Everyone';
+  RangeValues _age = const RangeValues(18, 35);
+  double _distance = 50;
+  RangeValues _height = RangeValues(
+      ProfileOptions.minHeightCm.toDouble(), ProfileOptions.maxHeightCm.toDouble());
+  bool _verifiedOnly = false;
+  bool _expandSearch = true;
 
-  final List<String> smokingOptions = [
-    "Any", "Yes", "No", "Sometimes"
-  ];
-
-  final List<String> educationOptions = [
-    "Any", "High School", "Bachelors", "Masters", "PhD", "Other"
-  ];
-
-  final List<String> professionOptions = [
-    "Any", "Tech", "Healthcare", "Business", "Arts", "Student", "Other"
-  ];
-
-  final TextEditingController _interestController = TextEditingController();
+  // Multi-select preferences, keyed by the field name under `filters`.
+  final Map<String, Set<String>> _multi = {
+    'goals': {},
+    'religions': {},
+    'languages': {},
+    'smokingPrefs': {},
+    'drinkingPrefs': {},
+    'workoutPrefs': {},
+    'dietPrefs': {},
+    'familyPrefs': {},
+    'educationPrefs': {},
+  };
 
   @override
   void initState() {
     super.initState();
-    loadFilters();
+    _load();
   }
 
-  Future<void> loadFilters() async {
+  Future<void> _load() async {
     final uid = FirebaseAuth.instance.currentUser!.uid;
-    final doc = await FirebaseFirestore.instance.collection("users").doc(uid).get();
-    final data = doc.data();
-    
-    if (data != null) {
-      final premiumStatus = data["isPremium"] == true;
-      
+    try {
+      final doc = await FirebaseFirestore.instance.collection('users').doc(uid).get();
+      final data = doc.data() ?? {};
+      final f = (data['filters'] as Map?)?.cast<String, dynamic>() ?? {};
+      if (!mounted) return;
       setState(() {
-        isPremium = premiumStatus;
-        if (data["filters"] != null) {
-          final String rawInterestedIn = data["filters"]["interestedIn"] ?? "Everyone";
-          if (rawInterestedIn == "Man") {
-            interestedIn = "Men";
-          } else if (rawInterestedIn == "Woman") {
-            interestedIn = "Women";
-          } else if (rawInterestedIn == "Other" || rawInterestedIn == "Non-binary") {
-            interestedIn = "Non-binary people";
-          } else {
-            interestedIn = rawInterestedIn;
-          }
-          ageRange = RangeValues(
-            (data["filters"]["minAge"] ?? 18).toDouble(),
-            (data["filters"]["maxAge"] ?? 35).toDouble(),
-          );
-          minHeight = (data["filters"]["minHeight"] ?? 140).toDouble();
-          maxDistance = (data["filters"]["maxDistance"] ?? 50).toDouble();
-          religionFilter = data["filters"]["religion"] ?? "Any";
-          smokingFilter = data["filters"]["smoking"] ?? "Any";
-          educationFilter = data["filters"]["education"] ?? "Any";
-          professionFilter = data["filters"]["profession"] ?? "Any";
-          interestFilter = data["filters"]["interest"] ?? "";
-          _interestController.text = interestFilter;
+        _isPremium = data['isPremium'] == true;
+        _interestedIn = switch (f['interestedIn']) {
+          'Man' => 'Men',
+          'Woman' => 'Women',
+          'Other' || 'Non-binary' => 'Non-binary people',
+          final String s when _genders.contains(s) => s,
+          _ => 'Everyone',
+        };
+        _age = RangeValues(
+          ((f['minAge'] as num?) ?? 18).toDouble().clamp(_ageMin, _ageMax),
+          ((f['maxAge'] as num?) ?? 35).toDouble().clamp(_ageMin, _ageMax),
+        );
+        _distance = ((f['maxDistance'] as num?) ?? 50).toDouble().clamp(_distMin, _distMax);
+        _height = RangeValues(
+          ((f['minHeight'] as num?) ?? ProfileOptions.minHeightCm)
+              .toDouble()
+              .clamp(ProfileOptions.minHeightCm.toDouble(), ProfileOptions.maxHeightCm.toDouble()),
+          ((f['maxHeight'] as num?) ?? ProfileOptions.maxHeightCm)
+              .toDouble()
+              .clamp(ProfileOptions.minHeightCm.toDouble(), ProfileOptions.maxHeightCm.toDouble()),
+        );
+        _verifiedOnly = f['verifiedOnly'] == true;
+        _expandSearch = f['expandSearch'] != false;
+        for (final key in _multi.keys) {
+          _multi[key] = ((f[key] as List?) ?? const []).map((e) => e.toString()).toSet();
         }
+        _loading = false;
       });
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
     }
   }
 
-  Future<void> saveFilters() async {
-    setState(() => isLoading = true);
+  Future<void> _save() async {
+    setState(() => _saving = true);
     final uid = FirebaseAuth.instance.currentUser!.uid;
-    await FirebaseFirestore.instance.collection("users").doc(uid).set({
-      "filters": {
-        "interestedIn": interestedIn,
-        "minAge": ageRange.start.round(),
-        "maxAge": ageRange.end.round(),
-        "minHeight": minHeight.round(),
-        "maxDistance": maxDistance.round(),
-        "religion": religionFilter,
-        "smoking": smokingFilter,
-        "education": educationFilter,
-        "profession": professionFilter,
-        "interest": _interestController.text.trim().toLowerCase(),
-      }
-    }, SetOptions(merge: true));
-    
-    setState(() => isLoading = false);
-    if (mounted) {
+    try {
+      // merge:true deep-merges the map, so other keys (passport) are kept.
+      await FirebaseFirestore.instance.collection('users').doc(uid).set({
+        'filters': {
+          'interestedIn': _interestedIn,
+          'minAge': _age.start.round(),
+          'maxAge': _age.end.round(),
+          'maxDistance': _distance.round(),
+          'minHeight': _height.start.round(),
+          'maxHeight': _height.end.round(),
+          'verifiedOnly': _verifiedOnly,
+          'expandSearch': _expandSearch,
+          for (final e in _multi.entries) e.key: e.value.toList(),
+          // Older single-value filters this screen replaced.
+          'religion': FieldValue.delete(),
+          'smoking': FieldValue.delete(),
+          'education': FieldValue.delete(),
+          'profession': FieldValue.delete(),
+          'interest': FieldValue.delete(),
+        }
+      }, SetOptions(merge: true));
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Filters saved ✅")),
+        SnackBar(content: Text('Could not save preferences: $e'), backgroundColor: AppColors.error),
       );
-      Navigator.pop(context, true);
     }
   }
 
-  void _handlePremiumFilterChange(String type, String? newValue) {
-    if (!isPremium) {
-      Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => const PremiumPaywallScreen()),
-      ).then((purchased) {
-        if (purchased == true) {
-          setState(() {
-            isPremium = true;
-            _applyPremiumFilter(type, newValue);
-          });
-        }
-      });
-      return;
-    }
-
+  void _reset() {
+    HapticFeedback.lightImpact();
     setState(() {
-      _applyPremiumFilter(type, newValue);
+      _age = const RangeValues(18, 35);
+      _distance = 50;
+      _height = RangeValues(
+          ProfileOptions.minHeightCm.toDouble(), ProfileOptions.maxHeightCm.toDouble());
+      _verifiedOnly = false;
+      _expandSearch = true;
+      for (final s in _multi.values) {
+        s.clear();
+      }
     });
   }
 
-  void _applyPremiumFilter(String type, String? newValue) {
-    if (type == 'religion') religionFilter = newValue ?? "Any";
-    if (type == 'smoking') smokingFilter = newValue ?? "Any";
-    if (type == 'education') educationFilter = newValue ?? "Any";
-    if (type == 'profession') professionFilter = newValue ?? "Any";
+  Future<void> _openPaywall() async {
+    final bought = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => const PremiumPaywallScreen()),
+    );
+    if (bought == true && mounted) setState(() => _isPremium = true);
   }
+
+  void _toggle(String key, String value, {bool premium = true}) {
+    if (premium && !_isPremium) {
+      _openPaywall();
+      return;
+    }
+    setState(() {
+      final s = _multi[key]!;
+      s.contains(value) ? s.remove(value) : s.add(value);
+    });
+  }
+
+  int get _activeAdvanced => _multi.values.where((s) => s.isNotEmpty).length;
+
+  // ── Build ─────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.background(context),
-      appBar: AppBar(
-        title: const Text("Discovery Filters", style: TextStyle(fontWeight: FontWeight.bold)),
-        backgroundColor: AppColors.surface(context),
-        foregroundColor: AppColors.textPrimary(context),
-        elevation: 0,
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text("Show Me", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.textPrimary(context))),
-            const SizedBox(height: 12),
-            ...["Everyone", "Men", "Women", "Non-binary people"].map(
-              (option) => RadioListTile<String>(
-                title: Text(option, style: TextStyle(color: AppColors.textSecondary(context))),
-                value: option,
-                groupValue: interestedIn,
-                activeColor: AppColors.themePrimary(context),
-                onChanged: (v) => setState(() => interestedIn = v!),
-              ),
-            ),
-            
-            Divider(height: 48, color: AppColors.divider(context)),
+      body: SafeArea(
+        bottom: false,
+        child: _loading
+            ? Center(child: CircularProgressIndicator(color: AppColors.themePrimary(context)))
+            : Column(
+                children: [
+                  _topBar(),
+                  Expanded(
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
+                      children: [
+                        Text('Preferences', style: AppType.serif(context, size: 40, height: 1.05)),
+                        const SizedBox(height: 6),
+                        Text('Choose who shows up in your discovery.',
+                            style: AppType.sans(context, size: 15, color: AppColors.textSecondary(context))),
+                        const SizedBox(height: 30),
 
-            // Distance
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text("Maximum Distance", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.textPrimary(context))),
-                Text(
-                  "${maxDistance.round()} miles",
-                  style: TextStyle(color: AppColors.themePrimary(context), fontWeight: FontWeight.bold, fontSize: 16),
-                ),
-              ],
-            ),
-            Slider(
-              value: maxDistance,
-              min: 5, max: 100,
-              divisions: 95,
-              activeColor: AppColors.themePrimary(context),
-              inactiveColor: AppColors.themePrimaryLight(context),
-              label: "${maxDistance.round()} miles",
-              onChanged: (val) => setState(() => maxDistance = val),
-            ),
+                        const SparkSectionTitle("I'm interested in"),
+                        SparkChoiceWrap(
+                          options: _genders,
+                          isSelected: (o) => o == _interestedIn,
+                          onTap: (o) => setState(() => _interestedIn = o),
+                        ),
+                        const SizedBox(height: 30),
 
-            Divider(height: 48, color: AppColors.divider(context)),
+                        _rangeCard(
+                          title: 'Age range',
+                          value: '${_age.start.round()} – ${_age.end.round()}${_age.end >= _ageMax ? '+' : ''}',
+                          child: RangeSlider(
+                            values: _age,
+                            min: _ageMin,
+                            max: _ageMax,
+                            divisions: (_ageMax - _ageMin).round(),
+                            onChanged: (v) {
+                              if (v.end - v.start < 2) return;
+                              setState(() => _age = v);
+                            },
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        _rangeCard(
+                          title: 'Distance',
+                          value: _distance >= _distMax ? 'Anywhere' : 'Up to ${_distance.round()} mi',
+                          child: Slider(
+                            value: _distance,
+                            min: _distMin,
+                            max: _distMax,
+                            divisions: (_distMax - _distMin).round(),
+                            onChanged: (v) => setState(() => _distance = v),
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        _rangeCard(
+                          title: 'Height',
+                          value: _heightLabel(),
+                          child: RangeSlider(
+                            values: _height,
+                            min: ProfileOptions.minHeightCm.toDouble(),
+                            max: ProfileOptions.maxHeightCm.toDouble(),
+                            divisions: ProfileOptions.maxHeightCm - ProfileOptions.minHeightCm,
+                            onChanged: (v) {
+                              if (v.end - v.start < 5) return;
+                              setState(() => _height = v);
+                            },
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        SparkCard(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                          child: Column(children: [
+                            _switchRow(
+                              icon: Icons.verified_outlined,
+                              title: 'Verified profiles only',
+                              subtitle: 'People who passed selfie verification',
+                              value: _verifiedOnly,
+                              onChanged: (v) => setState(() => _verifiedOnly = v),
+                            ),
+                            Divider(height: 1, indent: 16, endIndent: 16, color: AppColors.divider(context)),
+                            _switchRow(
+                              icon: Icons.all_inclusive_rounded,
+                              title: 'Expand when I run out',
+                              subtitle: 'Show people just outside these preferences',
+                              value: _expandSearch,
+                              onChanged: (v) => setState(() => _expandSearch = v),
+                            ),
+                          ]),
+                        ),
 
-            // Age Range
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text("Age Range", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.textPrimary(context))),
-                Text(
-                  "${ageRange.start.round()} – ${ageRange.end.round()}",
-                  style: TextStyle(color: AppColors.themePrimary(context), fontWeight: FontWeight.bold, fontSize: 16),
-                ),
-              ],
-            ),
-            RangeSlider(
-              values: ageRange,
-              min: 18, max: 60,
-              divisions: 42,
-              activeColor: AppColors.themePrimary(context),
-              inactiveColor: AppColors.themePrimaryLight(context),
-              labels: RangeLabels(ageRange.start.round().toString(), ageRange.end.round().toString()),
-              onChanged: (values) => setState(() => ageRange = values),
-            ),
+                        const SizedBox(height: 36),
+                        _advancedHeader(),
+                        const SizedBox(height: 22),
 
-            Divider(height: 48, color: AppColors.divider(context)),
-
-            // Minimum Height
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text("Minimum Height", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.textPrimary(context))),
-                Text(
-                  minHeight == 140 ? "Any" : "${minHeight.round()} cm +",
-                  style: TextStyle(color: AppColors.themePrimary(context), fontWeight: FontWeight.bold, fontSize: 16),
-                ),
-              ],
-            ),
-            Slider(
-              value: minHeight,
-              min: 140, max: 220,
-              divisions: 80,
-              activeColor: AppColors.themePrimary(context),
-              inactiveColor: AppColors.themePrimaryLight(context),
-              label: minHeight == 140 ? "Any" : "${minHeight.round()} cm",
-              onChanged: (val) => setState(() => minHeight = val),
-            ),
-
-            Divider(height: 48, color: AppColors.divider(context)),
-
-            // Interests
-            Text("Must Have Interest", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.textPrimary(context))),
-            const SizedBox(height: 8),
-            Text("Type a specific interest (e.g. Travel, Gym) to only see users who share it.", style: TextStyle(color: AppColors.textSecondary(context), fontSize: 13)),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _interestController,
-              decoration: InputDecoration(
-                hintText: "Enter an interest...",
-                filled: true,
-                fillColor: AppColors.inputFill(context),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
-                prefixIcon: const Icon(Icons.star_border),
-              ),
-            ),
-
-            Divider(height: 48, color: AppColors.divider(context)),
-
-            // Advanced Premium Dealbreakers
-            Row(
-              children: [
-                Text("Advanced Dealbreakers", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.textPrimary(context))),
-                const SizedBox(width: 8),
-                if (!isPremium)
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    decoration: BoxDecoration(color: Colors.amber, borderRadius: BorderRadius.circular(10)),
-                    child: const Text("PREMIUM", style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
+                        _multiSection('Relationship goals', 'goals', ProfileOptions.goals, premium: false),
+                        _multiSection('Religion', 'religions', ProfileOptions.religions
+                            .where((o) => o.value != 'Prefer not to say').toList()),
+                        _languagesSection(),
+                        _multiSection('Smoking', 'smokingPrefs', ProfileOptions.smoking),
+                        _multiSection('Drinking', 'drinkingPrefs', ProfileOptions.drinking),
+                        _multiSection('Workout', 'workoutPrefs', ProfileOptions.workout),
+                        _multiSection('Diet', 'dietPrefs', ProfileOptions.diet),
+                        _multiSection('Family plans', 'familyPrefs', ProfileOptions.familyPlans),
+                        _multiSection('Education', 'educationPrefs', ProfileOptions.educationLevels),
+                      ],
+                    ),
                   ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text("Filter out profiles that don't match your lifestyle.", style: TextStyle(color: AppColors.textSecondary(context), fontSize: 13)),
-            const SizedBox(height: 20),
-
-            _buildPremiumDropdown("Education", educationFilter, educationOptions, (v) => _handlePremiumFilterChange('education', v)),
-            const SizedBox(height: 16),
-            _buildPremiumDropdown("Profession", professionFilter, professionOptions, (v) => _handlePremiumFilterChange('profession', v)),
-            const SizedBox(height: 16),
-            _buildPremiumDropdown("Religion", religionFilter, religionOptions, (v) => _handlePremiumFilterChange('religion', v)),
-            const SizedBox(height: 16),
-            _buildPremiumDropdown("Smoking", smokingFilter, smokingOptions, (v) => _handlePremiumFilterChange('smoking', v)),
-
-            const SizedBox(height: 40),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.themePrimary(context),
-                minimumSize: const Size(double.infinity, 52),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  _bottomBar(),
+                ],
               ),
-              onPressed: isLoading ? null : saveFilters,
-              child: isLoading
-                  ? const CircularProgressIndicator(color: Colors.white)
-                  : const Text("Apply Filters", style: TextStyle(fontSize: 16, color: Colors.white, fontWeight: FontWeight.bold)),
-            ),
-            const SizedBox(height: 20),
-          ],
-        ),
       ),
     );
   }
 
-  Widget _buildPremiumDropdown(String label, String value, List<String> options, ValueChanged<String?> onChanged) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.textSecondary(context))),
-        const SizedBox(height: 8),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          decoration: BoxDecoration(
-            color: AppColors.surfaceAlt(context),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: AppColors.divider(context)),
+  String _heightLabel() {
+    final lo = _height.start.round(), hi = _height.end.round();
+    final anyLo = lo <= ProfileOptions.minHeightCm, anyHi = hi >= ProfileOptions.maxHeightCm;
+    if (anyLo && anyHi) return 'Any height';
+    if (anyLo) return 'Up to $hi cm';
+    if (anyHi) return '$lo cm and taller';
+    return '$lo – $hi cm';
+  }
+
+  Widget _topBar() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 4, 12, 0),
+      child: Row(
+        children: [
+          IconButton(
+            tooltip: 'Back',
+            icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
+            onPressed: () => Navigator.pop(context),
           ),
-          child: DropdownButtonHideUnderline(
-            child: DropdownButton<String>(
-              value: value,
-              isExpanded: true,
-              icon: Icon(isPremium ? Icons.arrow_drop_down : Icons.lock, color: isPremium ? AppColors.textSecondary(context) : Colors.amber),
-              dropdownColor: AppColors.surface(context),
-              style: TextStyle(color: AppColors.textPrimary(context)),
-              items: options.map((opt) => DropdownMenuItem(value: opt, child: Text(opt))).toList(),
-              onChanged: onChanged,
+          const Spacer(),
+          TextButton(
+            onPressed: _reset,
+            style: TextButton.styleFrom(foregroundColor: AppColors.textSecondary(context)),
+            child: Text('Reset',
+                style: AppType.sans(context,
+                    size: 14.5, weight: FontWeight.w600, color: AppColors.textSecondary(context))),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _rangeCard({required String title, required String value, required Widget child}) {
+    return SparkCard(
+      padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(title, style: AppType.sans(context, size: 15, color: AppColors.textSecondary(context))),
+              const Spacer(),
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 120),
+                child: Text(value,
+                    key: ValueKey(value),
+                    style: AppType.sans(context, size: 17, weight: FontWeight.w700)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              trackHeight: 4,
+              activeTrackColor: AppColors.cta(context),
+              inactiveTrackColor: AppColors.surfaceAlt(context),
+              thumbColor: AppColors.surface(context),
+              overlayColor: AppColors.textPrimary(context).withValues(alpha: 0.06),
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 13, elevation: 3, pressedElevation: 6),
+              rangeThumbShape: const RoundRangeSliderThumbShape(enabledThumbRadius: 13, elevation: 3, pressedElevation: 6),
+              showValueIndicator: ShowValueIndicator.never,
+            ),
+            child: child,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _switchRow({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required bool value,
+    required ValueChanged<bool> onChanged,
+  }) {
+    return SwitchListTile.adaptive(
+      value: value,
+      onChanged: onChanged,
+      activeTrackColor: AppColors.cta(context),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+      secondary: Icon(icon, color: AppColors.textPrimary(context)),
+      title: Text(title, style: AppType.sans(context, size: 15, weight: FontWeight.w600)),
+      subtitle: Text(subtitle, style: AppType.sans(context, size: 12.5, color: AppColors.textTertiary(context))),
+    );
+  }
+
+  Widget _advancedHeader() {
+    return Row(
+      children: [
+        Text('ADVANCED FILTERS', style: AppType.eyebrow(context)),
+        if (_activeAdvanced > 0) ...[
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            decoration: BoxDecoration(color: AppColors.cta(context), borderRadius: BorderRadius.circular(99)),
+            child: Text('$_activeAdvanced',
+                style: AppType.sans(context, size: 11, weight: FontWeight.w700, color: AppColors.onCta(context))),
+          ),
+        ],
+        const Spacer(),
+        if (!_isPremium)
+          GestureDetector(
+            onTap: _openPaywall,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                gradient: AppColors.premiumGradient,
+                borderRadius: BorderRadius.circular(99),
+              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                const Icon(Icons.lock_open_rounded, size: 13, color: Colors.black87),
+                const SizedBox(width: 4),
+                Text('Unlock',
+                    style: AppType.sans(context, size: 12, weight: FontWeight.w700, color: Colors.black87)),
+              ]),
             ),
           ),
-        ),
       ],
+    );
+  }
+
+  Widget _lockIcon() => Icon(Icons.lock_rounded, size: 18, color: AppColors.textTertiary(context));
+
+  Widget _multiSection(String title, String key, List<ProfileOption> options, {bool premium = true}) {
+    final locked = premium && !_isPremium;
+    final selected = _multi[key]!;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 28),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SparkSectionTitle(
+            title,
+            subtitle: selected.isEmpty ? 'Open to all' : '${selected.length} selected',
+            trailing: locked ? _lockIcon() : null,
+          ),
+          SparkChoiceWrap(
+            options: options.map((o) => o.value).toList(),
+            emojis: {for (final o in options) o.value: o.emoji},
+            isSelected: selected.contains,
+            locked: locked,
+            dense: true,
+            onTap: (v) => _toggle(key, v, premium: premium),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _languagesSection() {
+    final locked = !_isPremium;
+    final selected = _multi['languages']!;
+    final all = ProfileOptions.languages.where((l) => l != 'Other').toList();
+    final shown = _showAllLanguages
+        ? all
+        : {...all.take(10), ...selected}.toList();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 28),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SparkSectionTitle(
+            'Languages',
+            subtitle: selected.isEmpty ? 'Open to all' : 'Speaks ${selected.join(', ')}',
+            trailing: locked ? _lockIcon() : null,
+          ),
+          SparkChoiceWrap(
+            options: shown,
+            isSelected: selected.contains,
+            locked: locked,
+            dense: true,
+            onTap: (v) => _toggle('languages', v),
+          ),
+          TextButton(
+            onPressed: () => setState(() => _showAllLanguages = !_showAllLanguages),
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.only(top: 8),
+              foregroundColor: AppColors.textPrimary(context),
+            ),
+            child: Text(_showAllLanguages ? 'Show fewer' : 'Show all languages',
+                style: AppType.sans(context, size: 13.5, weight: FontWeight.w600)
+                    .copyWith(decoration: TextDecoration.underline)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _bottomBar() {
+    return Container(
+      padding: EdgeInsets.fromLTRB(20, 12, 20, 12 + MediaQuery.of(context).padding.bottom),
+      decoration: BoxDecoration(
+        color: AppColors.background(context),
+        border: Border(top: BorderSide(color: AppColors.divider(context))),
+      ),
+      child: SizedBox(
+        width: double.infinity,
+        height: 56,
+        child: FilledButton(
+          onPressed: _saving ? null : _save,
+          style: FilledButton.styleFrom(
+            backgroundColor: AppColors.cta(context),
+            foregroundColor: AppColors.onCta(context),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          ),
+          child: _saving
+              ? SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(strokeWidth: 2.4, color: AppColors.onCta(context)),
+                )
+              : Text('Apply preferences',
+                  style: AppType.sans(context, size: 16, weight: FontWeight.w700, color: AppColors.onCta(context))),
+        ),
+      ),
     );
   }
 }

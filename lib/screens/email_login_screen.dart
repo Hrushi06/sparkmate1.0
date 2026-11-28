@@ -280,7 +280,6 @@ class _EmailLoginScreenState extends State<EmailLoginScreen>
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(msg),
-        backgroundColor: AppColors.primary,
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         margin: const EdgeInsets.all(16),
@@ -303,12 +302,12 @@ class _EmailLoginScreenState extends State<EmailLoginScreen>
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
                 colors: [
-                  Color.lerp(const Color(0xFF15120F),
-                      const Color(0xFF3A231C), _bgController.value)!,
-                  Color.lerp(AppColors.primary,
-                      AppColors.primaryDark, _bgController.value)!,
-                  Color.lerp(AppColors.primaryDark,
-                      const Color(0xFFFF8C42), _bgController.value)!,
+                  Color.lerp(const Color(0xFF0B0B0B),
+                      const Color(0xFF1F1F1F), _bgController.value)!,
+                  Color.lerp(const Color(0xFF1A1A1A),
+                      const Color(0xFF050505), _bgController.value)!,
+                  Color.lerp(const Color(0xFF050505),
+                      const Color(0xFF2E2E2E), _bgController.value)!,
                 ],
               ),
             ),
@@ -373,11 +372,11 @@ class _EmailLoginScreenState extends State<EmailLoginScreen>
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 gradient: const LinearGradient(
-                  colors: [AppColors.primaryDark, AppColors.primaryDark],
+                  colors: [Color(0xFF2E2E2E), Color(0xFF0A0A0A)],
                 ),
                 boxShadow: [
                   BoxShadow(
-                    color: AppColors.primaryDark.withValues(alpha: 0.5),
+                    color: Colors.white.withValues(alpha: 0.12),
                     blurRadius: 20,
                     spreadRadius: 4,
                   ),
@@ -400,7 +399,7 @@ class _EmailLoginScreenState extends State<EmailLoginScreen>
             letterSpacing: 1.5,
             shadows: [
               Shadow(
-                  color: AppColors.primaryDark,
+                  color: Colors.black,
                   blurRadius: 16,
                   offset: Offset(0, 2)),
             ],
@@ -503,11 +502,11 @@ class _EmailLoginScreenState extends State<EmailLoginScreen>
                         TextSpan(
                           text: _isLogin ? 'Sign Up ✨' : 'Log In',
                           style: const TextStyle(
-                            color: AppColors.primarySoft,
+                            color: Color(0xFFCFCFCF),
                             fontSize: 13,
                             fontWeight: FontWeight.bold,
                             decoration: TextDecoration.underline,
-                            decorationColor: AppColors.primarySoft,
+                            decorationColor: Color(0xFFCFCFCF),
                           ),
                         ),
                       ],
@@ -531,10 +530,10 @@ class _EmailLoginScreenState extends State<EmailLoginScreen>
                       child: const Text(
                         'Terms',
                         style: TextStyle(
-                          color: AppColors.primarySoft,
+                          color: Color(0xFFCFCFCF),
                           fontSize: 11,
                           decoration: TextDecoration.underline,
-                          decorationColor: AppColors.primarySoft,
+                          decorationColor: Color(0xFFCFCFCF),
                         ),
                       ),
                     ),
@@ -550,10 +549,10 @@ class _EmailLoginScreenState extends State<EmailLoginScreen>
                       child: const Text(
                         'Privacy Policy',
                         style: TextStyle(
-                          color: AppColors.primarySoft,
+                          color: Color(0xFFCFCFCF),
                           fontSize: 11,
                           decoration: TextDecoration.underline,
-                          decorationColor: AppColors.primarySoft,
+                          decorationColor: Color(0xFFCFCFCF),
                         ),
                       ),
                     ),
@@ -606,14 +605,14 @@ class _EmailLoginScreenState extends State<EmailLoginScreen>
           decoration: BoxDecoration(
             gradient: active
                 ? const LinearGradient(
-                    colors: [AppColors.primary, AppColors.primaryDark])
+                    colors: [Colors.white, Color(0xFFDADADA)])
                 : null,
             borderRadius: BorderRadius.circular(26),
             boxShadow: active
                 ? [
                     BoxShadow(
-                      color: AppColors.primary
-                          .withValues(alpha: 0.4),
+                      color: Colors.white
+                          .withValues(alpha: 0.15),
                       blurRadius: 10,
                     ),
                   ]
@@ -623,7 +622,7 @@ class _EmailLoginScreenState extends State<EmailLoginScreen>
             child: Text(
               label,
               style: TextStyle(
-                color: active ? Colors.white : Colors.white60,
+                color: active ? AppColors.ink : Colors.white60,
                 fontWeight: active
                     ? FontWeight.bold
                     : FontWeight.normal,
@@ -662,7 +661,7 @@ class _EmailLoginScreenState extends State<EmailLoginScreen>
             child: const Text(
               'Forgot Password?',
               style: TextStyle(
-                  color: AppColors.primarySoft, fontSize: 12),
+                  color: Color(0xFFCFCFCF), fontSize: 12),
             ),
           ),
         ),
@@ -766,7 +765,7 @@ class _EmailLoginScreenState extends State<EmailLoginScreen>
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(
-              color: AppColors.primarySoft, width: 1.5),
+              color: Color(0xFFCFCFCF), width: 1.5),
         ),
         contentPadding: const EdgeInsets.symmetric(
             horizontal: 16, vertical: 14),
@@ -784,7 +783,7 @@ class _EmailLoginScreenState extends State<EmailLoginScreen>
           gradient: _isLoading
               ? null
               : const LinearGradient(
-                  colors: [AppColors.primary, AppColors.primaryDark],
+                  colors: [Colors.white, Color(0xFFDADADA)],
                 ),
           color: _isLoading ? Colors.white24 : null,
           borderRadius: BorderRadius.circular(30),
@@ -792,8 +791,8 @@ class _EmailLoginScreenState extends State<EmailLoginScreen>
               ? []
               : [
                   BoxShadow(
-                    color: AppColors.primary
-                        .withValues(alpha: 0.5),
+                    color: Colors.white
+                        .withValues(alpha: 0.12),
                     blurRadius: 16,
                     offset: const Offset(0, 6),
                   ),
@@ -808,9 +807,9 @@ class _EmailLoginScreenState extends State<EmailLoginScreen>
                       color: Colors.white, strokeWidth: 2.5),
                 )
               : Text(
-                  _isLogin ? '✨ Login' : '✨ Create Account',
+                  _isLogin ? 'Log in' : 'Create account',
                   style: const TextStyle(
-                    color: Colors.white,
+                    color: AppColors.ink,
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
                     letterSpacing: 0.5,
@@ -860,7 +859,7 @@ class _EmailLoginScreenState extends State<EmailLoginScreen>
                   width: 20,
                   height: 20,
                   child: CircularProgressIndicator(
-                      color: AppColors.primary, strokeWidth: 2.5),
+                      color: AppColors.ink, strokeWidth: 2.5),
                 )
               : Row(
                   mainAxisSize: MainAxisSize.min,
@@ -924,7 +923,7 @@ class _EmailLoginScreenState extends State<EmailLoginScreen>
           gradient: const LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [Color(0xFF1F1B17), Color(0xFF3A231C)],
+            colors: [Color(0xFF1C1C1C), Color(0xFF0A0A0A)],
           ),
           borderRadius:
               const BorderRadius.vertical(top: Radius.circular(24)),
@@ -977,7 +976,7 @@ class _EmailLoginScreenState extends State<EmailLoginScreen>
                 focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(14),
                     borderSide: const BorderSide(
-                        color: AppColors.primarySoft, width: 1.5)),
+                        color: Color(0xFFCFCFCF), width: 1.5)),
               ),
             ),
             const SizedBox(height: 16),
@@ -986,8 +985,8 @@ class _EmailLoginScreenState extends State<EmailLoginScreen>
               height: 50,
               child: ElevatedButton(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: Colors.white,
+                  backgroundColor: Colors.white,
+                  foregroundColor: AppColors.ink,
                   shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(14)),
                   elevation: 0,

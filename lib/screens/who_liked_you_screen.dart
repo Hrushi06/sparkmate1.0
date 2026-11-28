@@ -6,9 +6,16 @@ import 'package:sparkmate/screens/profile_detail_screen.dart';
 import 'dart:ui';
 import 'package:sparkmate/theme/app_colors.dart';
 import 'package:sparkmate/services/backend.dart';
+import 'package:sparkmate/services/match_service.dart';
+import 'package:sparkmate/services/swipe_limit_service.dart';
+import 'package:sparkmate/screens/match_popup_screen.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 class WhoLikedYouScreen extends StatefulWidget {
-  const WhoLikedYouScreen({super.key});
+  const WhoLikedYouScreen({super.key, this.showBack = false});
+
+  /// True when opened on its own (from a notification) instead of as a tab.
+  final bool showBack;
 
   @override
   State<WhoLikedYouScreen> createState() => _WhoLikedYouScreenState();
@@ -65,7 +72,7 @@ class _WhoLikedYouScreenState extends State<WhoLikedYouScreen> {
         backgroundColor: AppColors.surface(context),
         foregroundColor: AppColors.textPrimary(context),
         elevation: 0,
-        automaticallyImplyLeading: false,
+        automaticallyImplyLeading: widget.showBack,
       ),
       body: isLoading
           ? Center(
@@ -180,7 +187,47 @@ class _WhoLikedYouScreenState extends State<WhoLikedYouScreen> {
     );
   }
 
+  /// "Liked your Pulse answer · 🤨 Hard disagree, explain" plus the take
+  /// they reacted to, so you know why before liking back.
+  Widget _pulseContext(Map pulse) {
+    final reaction = (pulse["reaction"] ?? "").toString();
+    final take = (pulse["take"] ?? "").toString();
+    final option = (pulse["optionLabel"] ?? "").toString();
+    final yours = take.isNotEmpty ? take : option;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.2),
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: Text(
+            "⚡ Liked your Pulse${reaction.isEmpty ? "" : " · $reaction"}",
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 11),
+          ),
+        ),
+        if (yours.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(
+            "Your take: $yours",
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.85),
+                fontStyle: FontStyle.italic,
+                fontSize: 11.5),
+          ),
+        ],
+      ],
+    );
+  }
+
   Widget _buildUserCard(Map<String, dynamic> user, bool isLocked) {
+    final pulse = user["pulse"] is Map ? user["pulse"] as Map : null;
     Widget cardContent = Stack(
       fit: StackFit.expand,
       children: [
@@ -206,8 +253,8 @@ class _WhoLikedYouScreenState extends State<WhoLikedYouScreen> {
                 begin: Alignment.bottomCenter,
                 end: Alignment.topCenter,
                 colors: [
-                  Colors.black.withOpacity(0.9),
-                  Colors.black.withOpacity(0.4),
+                  Colors.black.withValues(alpha: 0.9),
+                  Colors.black.withValues(alpha: 0.4),
                   Colors.transparent,
                 ],
               ),
@@ -236,27 +283,30 @@ class _WhoLikedYouScreenState extends State<WhoLikedYouScreen> {
                   ],
                 ),
                 const SizedBox(height: 4),
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(4),
-                      decoration: const BoxDecoration(
-                        color: AppColors.primary,
-                        shape: BoxShape.circle,
+                if (pulse != null)
+                  _pulseContext(pulse)
+                else
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: const BoxDecoration(
+                          color: AppColors.primary,
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(Icons.favorite, color: Colors.white, size: 10),
                       ),
-                      child: const Icon(Icons.favorite, color: Colors.white, size: 10),
-                    ),
-                    const SizedBox(width: 6),
-                    const Text(
-                      "Liked you",
-                      style: TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w600,
-                          fontSize: 12,
-                          letterSpacing: 0.5),
-                    ),
-                  ],
-                ),
+                      const SizedBox(width: 6),
+                      const Text(
+                        "Liked you",
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 12,
+                            letterSpacing: 0.5),
+                      ),
+                    ],
+                  ),
               ],
             ),
           ),
@@ -329,14 +379,7 @@ class _WhoLikedYouScreenState extends State<WhoLikedYouScreen> {
           });
           return;
         }
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => ProfileDetailScreen(
-              user: user,
-            ),
-          ),
-        );
+        _openProfile(user);
       },
       child: Container(
         decoration: BoxDecoration(
@@ -361,6 +404,86 @@ class _WhoLikedYouScreenState extends State<WhoLikedYouScreen> {
         ),
       ),
     );
+  }
+
+  /// Shows the full profile; the user decides there with Pass or Like.
+  Future<void> _openProfile(Map<String, dynamic> preview) async {
+    final uid = preview["uid"] as String? ?? "";
+    if (uid.isEmpty) return;
+    var user = preview;
+    try {
+      final doc = await FirebaseFirestore.instance.collection("users").doc(uid).get();
+      if (doc.exists) user = {...preview, ...doc.data()!, "uid": uid};
+    } catch (_) {
+      // Fall back to the preview the server sent.
+    }
+    if (!mounted) return;
+    final result = await Navigator.push<String>(
+      context,
+      MaterialPageRoute(builder: (_) => ProfileDetailScreen(user: user)),
+    );
+    if (result == "like") {
+      await _like(user);
+    } else if (result == "nope") {
+      await _pass(uid);
+    }
+  }
+
+  void _removeFromList(String uid) {
+    if (!mounted) return;
+    setState(() => likedByUsers.removeWhere((u) => u["uid"] == uid));
+  }
+
+  /// Same path as Discover: write the like; the server sees it's mutual and
+  /// creates the match + chat.
+  Future<void> _like(Map<String, dynamic> user) async {
+    final uid = user["uid"] as String;
+    if (!await SwipeLimitService.canSwipe()) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text("You're out of likes for today. They reset tomorrow."),
+      ));
+      return;
+    }
+    try {
+      await MatchService().saveLike(currentUser.uid, uid);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Couldn't send your like. Try again.")));
+      return;
+    }
+    _removeFromList(uid);
+    final matched = await MatchService()
+        .waitForMatch(currentUser.uid, uid, timeout: const Duration(seconds: 10));
+    if (!mounted) return;
+    if (matched) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => MatchPopupScreen(
+            name: user["name"] ?? "User",
+            photoUrl: user["photoUrl"] ?? "",
+            otherUserId: uid,
+          ),
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text("Like sent. Your match will show up in Chats shortly."),
+      ));
+    }
+  }
+
+  Future<void> _pass(String uid) async {
+    try {
+      await MatchService().savePass(currentUser.uid, uid);
+      _removeFromList(uid);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Couldn't save. Try again.")));
+    }
   }
 
   Widget _buildNoPhoto(Map<String, dynamic> user) {

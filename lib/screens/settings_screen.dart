@@ -8,6 +8,9 @@ import 'package:sparkmate/screens/privacy_policy_screen.dart';
 import 'package:sparkmate/services/revenue_cat_service.dart';
 import 'package:provider/provider.dart';
 import 'package:sparkmate/providers/theme_provider.dart';
+import 'package:sparkmate/screens/delete_account_screen.dart';
+import 'package:sparkmate/services/auth_service.dart';
+import 'package:sparkmate/services/swipe_limit_service.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -25,7 +28,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String selectedInterestedIn = "Everyone";
   double minAge = 18;
   double maxAge = 60;
-  double maxDistance = 50; // in km
+  double maxDistance = 50; // in miles (same field as the Filters screen)
   String passportLocation = ""; // Travel mode location (city name)
   double minHeight = 140; // in cm, 140 = no preference
 
@@ -109,29 +112,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
       await FirebaseFirestore.instance
           .collection("users")
           .doc(currentUser.uid)
+          // Dotted paths so filters set on the Filters screen (education,
+          // profession, interest…) are kept.
           .update({
-        "filters": {
-          "interestedIn": selectedInterestedIn,
-          "minAge": minAge.toInt(),
-          "maxAge": maxAge.toInt(),
-          "maxDistance": maxDistance.toInt(),
-          "passportLocation": passportLocation,
-          "minHeight": minHeight.toInt(),
-        },
-        "settings": {
-          "pushNewMatches": pushNewMatches,
-          "pushNewMessages": pushNewMessages,
-          "pushProfileLikes": pushProfileLikes,
-          "isLocationHidden": isLocationHidden,
-        }
+        "filters.interestedIn": selectedInterestedIn,
+        "filters.minAge": minAge.toInt(),
+        "filters.maxAge": maxAge.toInt(),
+        "filters.maxDistance": maxDistance.toInt(),
+        "filters.passportLocation": passportLocation,
+        "filters.minHeight": minHeight.toInt(),
+        "settings.pushNewMatches": pushNewMatches,
+        "settings.pushNewMessages": pushNewMessages,
+        "settings.pushProfileLikes": pushProfileLikes,
+        "settings.isLocationHidden": isLocationHidden,
       });
 
       setState(() => isSaving = false);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: const Text("Settings saved successfully! ✅"),
-            backgroundColor: AppColors.themePrimary(context),
+          const SnackBar(
+            content: Text("Settings saved"),
           ),
         );
         Navigator.pop(context);
@@ -154,7 +154,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       backgroundColor: AppColors.background(context),
       appBar: AppBar(
         title: Text(
-          "Settings ⚙️",
+          "Settings",
           style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.textPrimary(context)),
         ),
         backgroundColor: AppColors.surface(context),
@@ -190,19 +190,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   // Legal & About
                   _buildSectionHeader("LEGAL & ABOUT"),
                   _buildLegalCard(),
+                  const SizedBox(height: 24),
+
+                  // Account
+                  _buildSectionHeader("ACCOUNT"),
+                  _buildAccountCard(),
                   const SizedBox(height: 32),
 
                   // Save Button
                   ElevatedButton(
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.themePrimary(context),
                       minimumSize: const Size(double.infinity, 54),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                       elevation: 2,
                     ),
                     onPressed: isSaving ? null : saveSettings,
                     child: isSaving
-                        ? CircularProgressIndicator(color: AppColors.surface(context))
+                        ? CircularProgressIndicator(color: AppColors.onCta(context))
                         : const Text("Save Preferences", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                   ),
                   const SizedBox(height: 40),
@@ -240,7 +244,7 @@ Widget _buildSectionHeader(String title) {
         boxShadow: isPremium
             ? [
                 BoxShadow(
-                  color: AppColors.themePrimary(context).withOpacity(0.3),
+                  color: AppColors.themePrimary(context).withValues(alpha: 0.3),
                   blurRadius: 15,
                   offset: const Offset(0, 5),
                 )
@@ -274,10 +278,10 @@ Widget _buildSectionHeader(String title) {
                 const SizedBox(height: 4),
                 Text(
                   isPremium
-                      ? "💎 Unlimited swipes • See who liked you • VIP badges active"
-                      : "⚡ Capped at 10 free swipes/day. Upgrade to unlock all.",
+                      ? "${SwipeLimitService.premiumSwipeLimit} swipes a day • See who liked you • VIP badges active"
+                      : "${SwipeLimitService.freeSwipeLimit} free swipes a day. Upgrade for ${SwipeLimitService.premiumSwipeLimit}.",
                   style: TextStyle(
-                    color: isPremium ? AppColors.lightSurface.withOpacity(0.7) : AppColors.textSecondary(context),
+                    color: isPremium ? AppColors.lightSurface.withValues(alpha: 0.7) : AppColors.textSecondary(context),
                     fontSize: 12,
                   ),
                 ),
@@ -297,7 +301,7 @@ Widget _buildSectionHeader(String title) {
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.02),
+            color: Colors.black.withValues(alpha: 0.02),
             blurRadius: 10,
             offset: const Offset(0, 4),
           )
@@ -341,7 +345,7 @@ Widget _buildSectionHeader(String title) {
                       style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: AppColors.textPrimary(context)),
                     ),
                     Text(
-                      "${maxDistance.toInt()} km",
+                      "${maxDistance.toInt()} mi",
                       style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.themePrimary(context)),
                     ),
                   ],
@@ -411,7 +415,7 @@ Widget _buildSectionHeader(String title) {
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.02),
+            color: Colors.black.withValues(alpha: 0.02),
             blurRadius: 10,
             offset: const Offset(0, 4),
           )
@@ -439,7 +443,7 @@ Widget _buildSectionHeader(String title) {
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.04),
+            color: Colors.black.withValues(alpha: 0.04),
             blurRadius: 10,
             offset: const Offset(0, 4),
           )
@@ -466,7 +470,6 @@ Widget _buildSectionHeader(String title) {
           Text(label, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: AppColors.textPrimary(context))),
           Switch(
             value: value,
-            activeThumbColor: AppColors.themePrimary(context),
             onChanged: onChanged,
           ),
         ],
@@ -514,9 +517,8 @@ Widget _buildSectionHeader(String title) {
             label: "Restore Purchases",
             onTap: () async {
               ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: const Text("Restoring purchases..."),
-                  backgroundColor: AppColors.themePrimary(context),
+                const SnackBar(
+                  content: Text("Restoring purchases..."),
                 ),
               );
               final restored = await RevenueCatService.restorePurchases();
@@ -545,6 +547,33 @@ Widget _buildSectionHeader(String title) {
     );
   }
 
+  Widget _buildAccountCard() {
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.surface(context),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        children: [
+          _buildLegalRow(
+            icon: Icons.logout_rounded,
+            label: "Log out",
+            trailing: const SizedBox.shrink(),
+            onTap: () => logOut(context),
+          ),
+          const Divider(height: 1),
+          ListTile(
+            leading: const Icon(Icons.delete_outline_rounded, color: AppColors.error, size: 22),
+            title: const Text("Delete account",
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: AppColors.error)),
+            trailing: Icon(Icons.chevron_right, color: AppColors.textSecondary(context)),
+            onTap: () => confirmDeleteAccount(context),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildLegalRow({
     required IconData icon,
     required String label,
@@ -552,10 +581,35 @@ Widget _buildSectionHeader(String title) {
     Widget? trailing,
   }) {
     return ListTile(
-      leading: Icon(icon, color: AppColors.themePrimary(context), size: 22),
+      leading: Icon(icon, color: AppColors.textPrimary(context), size: 22),
       title: Text(label, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
       trailing: trailing ?? Icon(Icons.chevron_right, color: AppColors.textSecondary(context)),
       onTap: onTap,
     );
   }
+}
+
+/// Asks for confirmation, signs out everywhere and returns to the login screen.
+Future<void> logOut(BuildContext context) async {
+  final sure = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: const Text("Log out?"),
+      content: const Text("You can log back in any time."),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialogContext, false),
+          child: Text("Cancel", style: TextStyle(color: AppColors.textSecondary(dialogContext))),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(dialogContext, true),
+          child: Text("Log out", style: TextStyle(color: AppColors.textPrimary(dialogContext))),
+        ),
+      ],
+    ),
+  );
+  if (sure != true || !context.mounted) return;
+  final navigator = Navigator.of(context);
+  await AuthService().signOut();
+  navigator.popUntil((route) => route.isFirst);
 }

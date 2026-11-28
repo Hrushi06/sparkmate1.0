@@ -8,7 +8,7 @@ A Flutter + Firebase dating app for Android (iOS project included).
 - **Chat** – text, photos, GIFs, reactions, read receipts (premium), typing indicator, AI icebreakers and date ideas
 - **Who liked you** – first 3 free, everyone with premium
 - **Daily picks** – ranked suggestions with a 0–100% compatibility score
-- **Confessions** – anonymous posts and comments; mutual reveal requests create a match
+- **Daily Pulse** – one either/or question a day at 7:30 PM IST; answer to unlock everyone else's, react to send a Pulse Like
 - **Safety** – block, unmatch, report, photo verification, banned-device checks
 - **Premium** – Razorpay checkout verified on the server; boosts via RevenueCat
 
@@ -42,7 +42,7 @@ A Flutter + Firebase dating app for Android (iOS project included).
 ```bash
 cd tests/rules && npm install
 npm test                 # security rules (Firestore + Storage emulators)
-npm run test:functions   # matching, limits, blocking, confession reveals
+npm run test:functions   # matching, limits, blocking, Pulse likes
 ```
 
 ## Status

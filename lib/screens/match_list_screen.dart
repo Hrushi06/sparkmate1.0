@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:sparkmate/services/chat_service.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -69,21 +70,12 @@ class _Header extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text.rich(
-            TextSpan(children: [
-              TextSpan(text: "Your ", style: AppType.serif(context, size: 38, height: 1.05)),
-              TextSpan(
-                text: "conversations",
-                style: AppType.serif(context,
-                    size: 38, italic: true, color: AppColors.themePrimary(context), height: 1.05),
-              ),
-            ]),
-          ),
+          Text("Messages", style: AppType.serif(context, size: 38, height: 1.05)),
           const SizedBox(height: 6),
           Text(
             matchCount == 0
                 ? "Your matches will appear here"
-                : "$matchCount ${matchCount == 1 ? 'match' : 'matches'} · a coral dot means it's your turn",
+                : "$matchCount ${matchCount == 1 ? 'match' : 'matches'} · a dot means it's your turn",
             style: AppType.sans(context, size: 13, color: AppColors.textSecondary(context)),
           ),
         ],
@@ -184,7 +176,7 @@ class _MatchTile extends StatelessWidget {
             if (msgSnapshot.hasData && msgSnapshot.data!.docs.isNotEmpty) {
               final msg = msgSnapshot.data!.docs.first.data() as Map<String, dynamic>;
               final fromMe = msg['senderId'] == currentUid;
-              final text = (msg['text'] as String?)?.trim() ?? '';
+              final text = ChatService.previewOf(msg).trim();
               preview = text.isEmpty ? 'Sent an attachment' : text;
               if (fromMe) preview = "You: $preview";
               time = _timeLabel(msg['timestamp'] as Timestamp?);
@@ -247,7 +239,7 @@ class _MatchTile extends StatelessWidget {
                                   ),
                                   child: Text("NEW",
                                       style: AppType.sans(context,
-                                          size: 10, weight: FontWeight.w700, color: Colors.white)),
+                                          size: 10, weight: FontWeight.w700, color: AppColors.onThemePrimary(context))),
                                 )
                               else
                                 Text(time,
