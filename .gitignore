@@ -63,3 +63,6 @@ macos/Runner/GoogleService-Info.plist
 .claude/
 scratch.txt
 lib_backup_*.zip
+
+# Test APKs copied out of build/
+/release/

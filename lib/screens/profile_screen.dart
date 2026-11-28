@@ -12,6 +12,8 @@ import 'package:sparkmate/theme/app_type.dart';
 import 'package:sparkmate/data/profile_options.dart';
 import 'package:sparkmate/services/pulse_service.dart';
 import 'package:sparkmate/widgets/pulse_widgets.dart';
+import 'package:sparkmate/utils/profile_completion.dart';
+import 'package:sparkmate/data/premium_features.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -24,6 +26,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   final uid = FirebaseAuth.instance.currentUser!.uid;
   Map<String, dynamic>? userData;
   bool isLoading = true;
+  bool _perksOpen = false;
 
   @override
   void initState() {
@@ -42,24 +45,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     });
   }
 
-  int get completionPercent {
-    if (userData == null) return 0;
-    int score = 0;
-    if ((userData!["name"] ?? "").isNotEmpty) score += 20;
-    if ((userData!["bio"] ?? "").isNotEmpty) score += 20;
-    // Count as complete if photoUrl OR at least one in photos array
-    final hasPhoto = (userData!["photoUrl"] ?? "").isNotEmpty ||
-        (userData!["photos"] as List?)?.isNotEmpty == true;
-    if (hasPhoto) score += 20;
-    if ((userData!["interests"] as List?)?.isNotEmpty == true) score += 20;
-    if ((userData!["lookingFor"] ?? "").isNotEmpty) score += 10;
-    // The richer details from setup.
-    final details = ["religion", "motherTongue", "smoking", "drinking", "workout", "diet"]
-        .where((k) => _str(k).isNotEmpty)
-        .length;
-    if (details >= 4) score += 10;
-    return score;
-  }
+  int get completionPercent => ProfileCompletion.percent(userData);
 
   List<String> get allPhotos {
     final List<String> list =
@@ -172,34 +158,42 @@ class _ProfileScreenState extends State<ProfileScreen> {
           children: [
             GestureDetector(
               onTap: () => _push(const PhotoManagerScreen()),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(20),
-                child: SizedBox(
-                  width: 92,
-                  height: 116,
+              // Small round avatar, chat-app style.
+              child: Container(
+                width: 68,
+                height: 68,
+                padding: const EdgeInsets.all(2),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: AppColors.divider(context), width: 1.5),
+                ),
+                child: ClipOval(
                   child: photo.isNotEmpty
-                      ? CachedNetworkImage(imageUrl: photo, fit: BoxFit.cover)
+                      ? CachedNetworkImage(
+                          imageUrl: photo,
+                          fit: BoxFit.cover,
+                          placeholder: (_, __) => Container(color: AppColors.surfaceAlt(context)),
+                        )
                       : Container(
                           color: AppColors.surfaceAlt(context),
-                          child: Icon(Icons.add_a_photo_outlined,
-                              size: 30, color: AppColors.textTertiary(context)),
+                          child: Icon(Icons.person_rounded, size: 34, color: AppColors.textTertiary(context)),
                         ),
                 ),
               ),
             ),
-            const SizedBox(width: 16),
+            const SizedBox(width: 14),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text.rich(
                     TextSpan(children: [
-                      TextSpan(text: name, style: AppType.serif(context, size: 34, height: 1.05)),
+                      TextSpan(text: name, style: AppType.serif(context, size: 28, height: 1.05)),
                       if (age.isNotEmpty && age != "0")
                         TextSpan(
                           text: ", $age",
                           style: AppType.serif(context,
-                              size: 34, italic: true, color: AppColors.textSecondary(context), height: 1.05),
+                              size: 28, italic: true, color: AppColors.textSecondary(context), height: 1.05),
                         ),
                     ]),
                     maxLines: 2,
@@ -441,6 +435,38 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 const SizedBox(width: 6),
                 Text(isPremium ? "SPARKMATE+ MEMBER" : "SPARKMATE PREMIUM",
                     style: AppType.eyebrow(context, color: const Color(0xFFCFCFCF))),
+                const SizedBox(width: 8),
+                // Small toggle that opens the card to list every perk.
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => setState(() => _perksOpen = !_perksOpen),
+                  child: Semantics(
+                    button: true,
+                    label: _perksOpen ? "Hide premium features" : "Show premium features",
+                    child: Container(
+                      padding: const EdgeInsets.fromLTRB(8, 3, 4, 3),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.10),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text("Perks",
+                              style: AppType.sans(context,
+                                  size: 11, weight: FontWeight.w600, color: const Color(0xFFCFCFCF))),
+                          AnimatedRotation(
+                            turns: _perksOpen ? 0.5 : 0,
+                            duration: const Duration(milliseconds: 250),
+                            child: const Icon(Icons.keyboard_arrow_down_rounded,
+                                size: 16, color: Color(0xFFCFCFCF)),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: 8),
@@ -461,12 +487,60 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               size: 25, italic: true, color: AppColors.goldBright, height: 1.15)),
                     ]),
             ),
+            AnimatedSize(
+              duration: const Duration(milliseconds: 280),
+              curve: Curves.easeOutCubic,
+              alignment: Alignment.topCenter,
+              child: _perksOpen
+                  ? Padding(
+                      padding: const EdgeInsets.only(top: 16),
+                      child: Column(
+                        children: [
+                          for (final f in PremiumFeatures.all)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.all(7),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.goldBright.withValues(alpha: 0.14),
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: Icon(f.icon, size: 15, color: AppColors.goldBright),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(f.title,
+                                            style: AppType.sans(context,
+                                                size: 14, weight: FontWeight.w600, color: cream)),
+                                        const SizedBox(height: 2),
+                                        Text(f.subtitle,
+                                            style: AppType.sans(context,
+                                                size: 12, height: 1.35, color: const Color(0xFFA8A8A8))),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+                    )
+                  : const SizedBox(width: double.infinity),
+            ),
             const SizedBox(height: 14),
             Row(
               children: [
                 Expanded(
                   child: Text(
-                    "1000 swipes a day · Who liked you",
+                    isPremium
+                        ? "${PremiumFeatures.all.length} perks active"
+                        : "${PremiumFeatures.all.length} perks with Premium",
                     style: AppType.sans(context, size: 12, color: const Color(0xFFA8A8A8)),
                   ),
                 ),

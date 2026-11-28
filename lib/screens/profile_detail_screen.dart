@@ -173,10 +173,10 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
     final age = u['age']?.toString() ?? '';
     final verified = u['verificationStatus'] == 'verified';
     final location = ProfileOptions.str(u, 'location');
-    final distance = u['distance_miles'] as String?;
+    final distance = u['distance_km'] as String?;
     final where = [
       if (location.isNotEmpty) location,
-      if (distance != null) '$distance mi away',
+      if (distance != null) '$distance km away',
     ].join('  ·  ');
 
     return SizedBox(

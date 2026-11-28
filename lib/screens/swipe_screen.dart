@@ -8,6 +8,7 @@ import 'package:sparkmate/screens/match_popup_screen.dart';
 import 'package:sparkmate/theme/app_colors.dart';
 
 import 'package:sparkmate/services/swipe_limit_service.dart';
+import 'package:sparkmate/services/rewind_service.dart';
 import 'package:sparkmate/services/location_service.dart';
 import 'package:sparkmate/services/pulse_service.dart';
 import 'package:sparkmate/screens/filter_screen.dart';
@@ -19,6 +20,9 @@ import 'package:sparkmate/theme/app_type.dart';
 import 'package:sparkmate/data/profile_options.dart';
 import 'package:sparkmate/screens/profile_detail_screen.dart';
 import 'package:sparkmate/screens/auth_gate.dart';
+import 'package:sparkmate/screens/profile_edit_screen.dart';
+import 'package:sparkmate/utils/profile_completion.dart';
+import 'dart:math' as math;
 
 
 class SwipeScreen extends StatefulWidget {
@@ -42,11 +46,23 @@ class _SwipeScreenState extends State<SwipeScreen> {
   bool isLoading = true;
   int remainingSwipes = SwipeLimitService.freeSwipeLimit;
   int remainingSuperLikes = SwipeLimitService.freeSuperLikeLimit;
-  final List<Map<String, dynamic>> _swipeHistory = [];
+  // Most recent swipes, newest last, capped at RewindService.dailyLimit.
+  final List<({_Candidate candidate, String action})> _swipeHistory = [];
+  bool _isPremium = false;
+  int _rewindsLeft = RewindService.dailyLimit;
+  bool _rewinding = false;
   Map<String, dynamic>? _myData;
   // Which photo each card is showing, so the profile opens on the same one.
   final Map<String, int> _photoIndex = {};
   bool _profileOpen = false;
+
+  // "Complete your profile" nudge: shown every 5–7 swipes while the
+  // profile is under 100%, for free and premium users alike.
+  final _rng = math.Random();
+  int _swipesSinceNudge = 0;
+  late int _nextNudgeAt = _rollNudge();
+  bool _nudgeShowing = false;
+  int _rollNudge() => 5 + _rng.nextInt(3); // 5, 6 or 7
 
   Future<void> _openFilters() async {
     final saved = await Navigator.push<bool>(
@@ -68,6 +84,8 @@ class _SwipeScreenState extends State<SwipeScreen> {
     try {
       remainingSwipes = await SwipeLimitService.getRemainingSwipes();
       remainingSuperLikes = await SwipeLimitService.getRemainingSuperLikes();
+      _isPremium = await SwipeLimitService.isPremiumUser();
+      _rewindsLeft = await RewindService.remaining();
 
       final myDoc = await FirebaseFirestore.instance
           .collection("users")
@@ -223,7 +241,7 @@ class _SwipeScreenState extends State<SwipeScreen> {
         final otherLat = (data["latitude"] as num?)?.toDouble();
         final otherLng = (data["longitude"] as num?)?.toDouble();
         if (otherLat != null && otherLng != null) {
-          calculatedDistance = LocationService.calculateDistanceInMiles(myLat, myLng, otherLat, otherLng);
+          calculatedDistance = LocationService.calculateDistanceInKm(myLat, myLng, otherLat, otherLng);
         }
       }
 
@@ -233,7 +251,7 @@ class _SwipeScreenState extends State<SwipeScreen> {
           ...data,
           "uid": doc.id,
           if (calculatedDistance != null)
-            "distance_miles": calculatedDistance.toStringAsFixed(calculatedDistance < 10 ? 1 : 0),
+            "distance_km": calculatedDistance.toStringAsFixed(calculatedDistance < 10 ? 1 : 0),
         },
       );
 
@@ -287,6 +305,7 @@ class _SwipeScreenState extends State<SwipeScreen> {
   }
 
   void _onSwiped(_Candidate c, SwipeDirection dir) {
+    _countSwipeForNudge();
     switch (dir) {
       case SwipeDirection.right:
         _like(c, "liked");
@@ -300,9 +319,44 @@ class _SwipeScreenState extends State<SwipeScreen> {
     }
   }
 
+  void _countSwipeForNudge() {
+    if (ProfileCompletion.percent(_myData) >= 100) return;
+    _swipesSinceNudge++;
+    if (_swipesSinceNudge < _nextNudgeAt) return;
+    // Let the card finish flying (and any match / super like screen open)
+    // before deciding.
+    Future.delayed(const Duration(milliseconds: 450), () {
+      if (!mounted || _nudgeShowing || _profileOpen) return;
+      // Something else is on top (match popup, paywall…): try on the next swipe.
+      if (ModalRoute.of(context)?.isCurrent != true) return;
+      _swipesSinceNudge = 0;
+      _nextNudgeAt = _rollNudge();
+      _showCompleteProfileNudge();
+    });
+  }
+
+  Future<void> _showCompleteProfileNudge() async {
+    _nudgeShowing = true;
+    final percent = ProfileCompletion.percent(_myData);
+    final go = await showModalBottomSheet<bool>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) => _CompleteProfileSheet(percent: percent),
+    );
+    _nudgeShowing = false;
+    if (go != true || !mounted) return;
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileEditScreen()));
+    if (!mounted) return;
+    // Pick up the new completion so the nudge stops once it's 100%.
+    try {
+      final doc = await FirebaseFirestore.instance.collection("users").doc(currentUser.uid).get();
+      _myData = doc.data();
+    } catch (_) {}
+  }
+
   void _pass(_Candidate c) {
     setState(() => remainingSwipes--);
-    _swipeHistory.add({"id": c.id, "action": "passed"});
+    _remember(c, "passed");
     FirebaseFirestore.instance
         .collection("swipes")
         .doc(currentUser.uid)
@@ -315,7 +369,7 @@ class _SwipeScreenState extends State<SwipeScreen> {
   Future<void> _like(_Candidate c, String kind) async {
     final superLike = kind == "superLiked";
     setState(() => superLike ? remainingSuperLikes-- : remainingSwipes--);
-    _swipeHistory.add({"id": c.id, "action": kind});
+    _remember(c, kind);
     if (superLike) {
       SuperLikeAnimation.show(
         context,
@@ -352,49 +406,126 @@ class _SwipeScreenState extends State<SwipeScreen> {
     }
   }
 
+  void _remember(_Candidate c, String action) {
+    _swipeHistory.add((candidate: c, action: action));
+    if (_swipeHistory.length > RewindService.dailyLimit) _swipeHistory.removeAt(0);
+  }
+
+  /// Premium only: brings back the last swiped profile, up to
+  /// [RewindService.dailyLimit] a day.
   Future<void> _rewindSwipe() async {
-    if (_swipeHistory.isEmpty || !_deck.canRewind) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Nothing to rewind")),
-      );
+    if (_rewinding) return;
+    if (!_isPremium) {
+      // Re-check in case they just bought it.
+      _isPremium = await SwipeLimitService.isPremiumUser();
+      if (!mounted) return;
+      if (!_isPremium) {
+        _showRewindPaywall();
+        return;
+      }
+      setState(() {});
+    }
+    final messenger = ScaffoldMessenger.of(context);
+    if (_rewindsLeft <= 0) {
+      messenger.showSnackBar(const SnackBar(
+        content: Text("You've used all ${RewindService.dailyLimit} rewinds for today. They reset tomorrow."),
+      ));
+      return;
+    }
+    if (_swipeHistory.isEmpty) {
+      messenger.showSnackBar(const SnackBar(content: Text("Nothing to rewind")));
       return;
     }
 
-    final lastSwipe = _swipeHistory.last;
-    if (lastSwipe["action"] != "passed") {
-      // A like that already became a match can't be taken back here;
-      // that would leave the match and chat behind.
-      var matched = false;
-      try {
-        final doc = await FirebaseFirestore.instance
-            .collection("matches")
-            .doc(currentUser.uid)
-            .collection("users")
-            .doc(lastSwipe["id"] as String)
-            .get();
-        matched = doc.exists;
-      } catch (e) {
-        debugPrint("Rewind match check failed: $e");
+    _rewinding = true;
+    try {
+      final last = _swipeHistory.last;
+      final c = last.candidate;
+      if (last.action != "passed") {
+        // A like that already became a match can't be taken back here;
+        // that would leave the match and chat behind.
+        var matched = false;
+        try {
+          final doc = await FirebaseFirestore.instance
+              .collection("matches")
+              .doc(currentUser.uid)
+              .collection("users")
+              .doc(c.id)
+              .get();
+          matched = doc.exists;
+        } catch (e) {
+          debugPrint("Rewind match check failed: $e");
+        }
+        if (!mounted) return;
+        if (matched) {
+          _swipeHistory.removeLast();
+          messenger.showSnackBar(const SnackBar(
+            content: Text("You've already matched with them. To undo it, unmatch from the chat."),
+          ));
+          return;
+        }
       }
+
+      _swipeHistory.removeLast();
+      final left = await RewindService.use();
       if (!mounted) return;
-      if (matched) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text("You've already matched with them. To undo it, unmatch from the chat."),
-        ));
-        return;
+      final i = _deck.index;
+      if (_profiles.isNotEmpty && _deck.canRewind && i > 0 &&
+          i <= _profiles.length && identical(_profiles[i - 1], c)) {
+        // Fly the card back onto the deck.
+        setState(() => _rewindsLeft = left);
+        _deck.rewind();
+      } else {
+        // Deck ran out (or was rebuilt): put the card back on top of
+        // whatever is still waiting.
+        final waiting = _profiles.isEmpty
+            ? const <_Candidate>[]
+            : _profiles.sublist(_deck.index.clamp(0, _profiles.length));
+        setState(() {
+          _rewindsLeft = left;
+          _profiles = [c, ...waiting];
+        });
       }
+      // The server keeps today's count, so the swipe isn't refunded.
+      await FirebaseFirestore.instance
+          .collection("swipes")
+          .doc(currentUser.uid)
+          .collection(last.action)
+          .doc(c.id)
+          .delete()
+          .catchError((e) => debugPrint("Rewind failed: $e"));
+    } finally {
+      _rewinding = false;
     }
-    _swipeHistory.removeLast();
-    // Bring the card back first so it feels instant.
-    _deck.rewind();
-    // The server keeps today's count, so the counter isn't refunded.
-    await FirebaseFirestore.instance
-        .collection("swipes")
-        .doc(currentUser.uid)
-        .collection(lastSwipe["action"] as String)
-        .doc(lastSwipe["id"] as String)
-        .delete()
-        .catchError((e) => debugPrint("Rewind failed: $e"));
+  }
+
+  void _showRewindPaywall() {
+    showDialog(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text("Rewind is a Premium feature"),
+        content: const Text(
+            "Swiped too fast? Premium lets you bring back the last ${RewindService.dailyLimit} profiles you swiped, every day."),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text("Maybe later"),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              Navigator.pop(dialogContext);
+              await Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const PremiumPaywallScreen()),
+              );
+              final premium = await SwipeLimitService.isPremiumUser();
+              if (mounted && premium != _isPremium) setState(() => _isPremium = premium);
+            },
+            child: const Text("Get Premium"),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _showSuperLikeLimitDialog() async {
@@ -524,9 +655,31 @@ class _SwipeScreenState extends State<SwipeScreen> {
               overflow: TextOverflow.ellipsis,
             ),
           ),
+          _rewindIcon(),
           _roundIcon(Icons.tune_rounded, "Filters", _openFilters),
         ],
       ),
+    );
+  }
+
+  Widget _rewindIcon() {
+    final icon = _roundIcon(Icons.replay_rounded, "Rewind", _rewindSwipe);
+    if (!_isPremium) {
+      // Small crown so free users know it's a Premium perk.
+      return Badge(
+        backgroundColor: AppColors.textPrimary(context),
+        offset: const Offset(-2, 2),
+        label: Icon(Icons.workspace_premium_rounded, size: 10, color: AppColors.background(context)),
+        child: icon,
+      );
+    }
+    return Badge(
+      isLabelVisible: !isLoading,
+      backgroundColor: AppColors.textPrimary(context),
+      textColor: AppColors.background(context),
+      offset: const Offset(-2, 2),
+      label: Text("$_rewindsLeft"),
+      child: icon,
     );
   }
 
@@ -688,14 +841,6 @@ class _SwipeScreenState extends State<SwipeScreen> {
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Row(
         children: [
-          _circleAction(
-            icon: Icons.replay_rounded,
-            tooltip: "Rewind",
-            size: 48,
-            color: AppColors.textSecondary(context),
-            onTap: _rewindSwipe,
-          ),
-          const SizedBox(width: 8),
           Expanded(
             flex: 10,
             child: _pillAction(
@@ -943,7 +1088,7 @@ class _ProfileCardState extends State<_ProfileCard> {
     final name = (user["name"] ?? "User").toString();
     final age = user["age"]?.toString() ?? "";
     final job = (user["profession"] ?? user["occupation"] ?? "").toString();
-    final distance = user["distance_miles"] as String?;
+    final distance = user["distance_km"] as String?;
     final bio = (user["bio"] ?? "").toString().trim();
     final verified = user["verificationStatus"] == "verified";
     final shared = widget.sharedInterests;
@@ -953,7 +1098,7 @@ class _ProfileCardState extends State<_ProfileCard> {
 
     final details = [
       if (job.isNotEmpty) job,
-      if (distance != null) "$distance mi away",
+      if (distance != null) "$distance km away",
     ].join("  ·  ");
 
     return LayoutBuilder(builder: (context, box) {
@@ -1233,6 +1378,81 @@ class _PressScaleState extends State<_PressScale> {
         duration: const Duration(milliseconds: 110),
         curve: Curves.easeOut,
         child: widget.child,
+      ),
+    );
+  }
+}
+
+
+/// Bottom sheet nudging the user to finish their profile, with a Skip.
+class _CompleteProfileSheet extends StatelessWidget {
+  const _CompleteProfileSheet({required this.percent});
+  final int percent;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+        padding: const EdgeInsets.fromLTRB(22, 22, 22, 16),
+        decoration: BoxDecoration(
+          color: AppColors.surface(context),
+          borderRadius: BorderRadius.circular(28),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 74,
+              height: 74,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  SizedBox.expand(
+                    child: CircularProgressIndicator(
+                      value: percent / 100,
+                      strokeWidth: 6,
+                      backgroundColor: AppColors.surfaceAlt(context),
+                      valueColor: AlwaysStoppedAnimation(AppColors.textPrimary(context)),
+                    ),
+                  ),
+                  Text("$percent%", style: AppType.sans(context, size: 17, weight: FontWeight.w700)),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text("Complete your profile",
+                textAlign: TextAlign.center, style: AppType.serif(context, size: 26)),
+            const SizedBox(height: 8),
+            Text(
+              "Profiles with a bio, photos and interests get noticed far more. It only takes a minute.",
+              textAlign: TextAlign.center,
+              style: AppType.sans(context, size: 14, height: 1.4, color: AppColors.textSecondary(context)),
+            ),
+            const SizedBox(height: 20),
+            SizedBox(
+              width: double.infinity,
+              height: 52,
+              child: ElevatedButton(
+                onPressed: () => Navigator.pop(context, true),
+                style: ElevatedButton.styleFrom(
+                  elevation: 0,
+                  backgroundColor: AppColors.cta(context),
+                  foregroundColor: AppColors.onCta(context),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+                ),
+                child: Text("Complete profile",
+                    style: AppType.sans(context, size: 16, weight: FontWeight.w700, color: AppColors.onCta(context))),
+              ),
+            ),
+            const SizedBox(height: 6),
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text("Skip",
+                  style: AppType.sans(context, size: 15, weight: FontWeight.w600, color: AppColors.textSecondary(context))),
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -63,9 +63,8 @@ class LocationService {
     return true;
   }
 
-  /// Calculates distance in miles between two coordinates
-  static double calculateDistanceInMiles(double startLat, double startLng, double endLat, double endLng) {
-    double distanceInMeters = Geolocator.distanceBetween(startLat, startLng, endLat, endLng);
-    return distanceInMeters / 1609.34; // meters to miles
+  /// Distance in kilometres between two coordinates.
+  static double calculateDistanceInKm(double startLat, double startLng, double endLat, double endLng) {
+    return Geolocator.distanceBetween(startLat, startLng, endLat, endLng) / 1000;
   }
 }

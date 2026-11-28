@@ -5,12 +5,16 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:sparkmate/screens/terms_screen.dart';
 import 'package:sparkmate/screens/privacy_policy_screen.dart';
-import 'package:sparkmate/services/revenue_cat_service.dart';
 import 'package:provider/provider.dart';
 import 'package:sparkmate/providers/theme_provider.dart';
 import 'package:sparkmate/screens/delete_account_screen.dart';
 import 'package:sparkmate/services/auth_service.dart';
 import 'package:sparkmate/services/swipe_limit_service.dart';
+import 'package:sparkmate/screens/feedback_screen.dart';
+import 'package:sparkmate/screens/help_support_screen.dart';
+import 'package:sparkmate/data/app_info.dart';
+import 'package:sparkmate/theme/app_type.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -23,12 +27,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
   final currentUser = FirebaseAuth.instance.currentUser!;
   bool isLoading = true;
   bool isSaving = false;
+  static const double _distMin = 5, _distMax = 150; // km
 
   // Filter state
   String selectedInterestedIn = "Everyone";
   double minAge = 18;
   double maxAge = 60;
-  double maxDistance = 50; // in miles (same field as the Filters screen)
+  double maxDistance = 50; // in km (same field as the Filters screen)
   String passportLocation = ""; // Travel mode location (city name)
   double minHeight = 140; // in cm, 140 = no preference
 
@@ -85,7 +90,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           }
           minAge = (filters["minAge"] ?? 18).toDouble();
           maxAge = (filters["maxAge"] ?? 60).toDouble();
-          maxDistance = (filters["maxDistance"] ?? 50).toDouble();
+          maxDistance = ((filters["maxDistance"] as num?) ?? 50).toDouble().clamp(_distMin, _distMax);
           passportLocation = filters["passportLocation"] ?? "";
           minHeight = (filters["minHeight"] ?? 140).toDouble();
         }
@@ -187,8 +192,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   _buildNotificationsCard(),
                   const SizedBox(height: 24),
 
-                  // Legal & About
-                  _buildSectionHeader("LEGAL & ABOUT"),
+                  // Contact us
+                  _buildSectionHeader("CONTACT US"),
+                  _buildContactCard(),
+                  const SizedBox(height: 24),
+
+                  // Community
+                  _buildSectionHeader("COMMUNITY"),
+                  _buildCommunityCard(),
+                  const SizedBox(height: 24),
+
+                  // Legal
+                  _buildSectionHeader("LEGAL"),
                   _buildLegalCard(),
                   const SizedBox(height: 24),
 
@@ -209,7 +224,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ? CircularProgressIndicator(color: AppColors.onCta(context))
                         : const Text("Save Preferences", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                   ),
-                  const SizedBox(height: 40),
+                  const SizedBox(height: 20),
+                  Center(
+                    child: Text(
+                      "SparkMate · Version ${AppInfo.version} (${AppInfo.build})",
+                      style: TextStyle(fontSize: 12, color: AppColors.textTertiary(context)),
+                    ),
+                  ),
+                  const SizedBox(height: 32),
                 ],
               ),
             ),
@@ -317,15 +339,25 @@ Widget _buildSectionHeader(String title) {
                 "Interested In",
                 style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: AppColors.textPrimary(context)),
               ),
-              DropdownButton<String>(
-                value: selectedInterestedIn,
-                underline: const SizedBox(),
-                items: ["Everyone", "Men", "Women", "Non-binary people"].map((gender) {
-                  return DropdownMenuItem(value: gender, child: Text(gender));
-                }).toList(),
-                onChanged: (val) {
-                  if (val != null) setState(() => selectedInterestedIn = val);
-                },
+              InkWell(
+                borderRadius: BorderRadius.circular(999),
+                onTap: _pickInterestedIn,
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+                  decoration: BoxDecoration(
+                    color: AppColors.surfaceAlt(context),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(selectedInterestedIn,
+                          style: TextStyle(fontWeight: FontWeight.w600, color: AppColors.textPrimary(context))),
+                      const SizedBox(width: 2),
+                      Icon(Icons.keyboard_arrow_down_rounded, size: 20, color: AppColors.textSecondary(context)),
+                    ],
+                  ),
+                ),
               ),
             ],
           ),
@@ -345,16 +377,16 @@ Widget _buildSectionHeader(String title) {
                       style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: AppColors.textPrimary(context)),
                     ),
                     Text(
-                      "${maxDistance.toInt()} mi",
+                      "${maxDistance.toInt()} km",
                       style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.themePrimary(context)),
                     ),
                   ],
                 ),
                 Slider(
                   value: maxDistance,
-                  min: 5,
-                  max: 100,
-                  divisions: 19,
+                  min: _distMin,
+                  max: _distMax,
+                  divisions: 29,
                   activeColor: AppColors.themePrimary(context),
                   inactiveColor: AppColors.themePrimaryLight(context),
                   onChanged: (val) => setState(() => maxDistance = val),
@@ -511,40 +543,83 @@ Widget _buildSectionHeader(String title) {
               MaterialPageRoute(builder: (_) => const PrivacyPolicyScreen()),
             ),
           ),
-          const Divider(height: 1),
+        ],
+      ),
+    );
+  }
+
+  BoxDecoration _cardBox() => BoxDecoration(
+        color: AppColors.surface(context),
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.02),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          )
+        ],
+      );
+
+  Widget _buildContactCard() {
+    return Container(
+      decoration: _cardBox(),
+      child: Column(
+        children: [
           _buildLegalRow(
-            icon: Icons.restore,
-            label: "Restore Purchases",
-            onTap: () async {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text("Restoring purchases..."),
-                ),
-              );
-              final restored = await RevenueCatService.restorePurchases();
-              if (mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(restored
-                        ? "Premium restored successfully! ✅"
-                        : "No previous purchases found."),
-                    backgroundColor: restored ? AppColors.success : AppColors.textSecondary(context),
-                  ),
-                );
-                if (restored) setState(() => isPremium = true);
-              }
-            },
+            icon: Icons.rate_review_outlined,
+            label: "Feedback",
+            subtitle: "Safety concerns, bugs, ideas and more",
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const FeedbackScreen()),
+            ),
           ),
           const Divider(height: 1),
           _buildLegalRow(
-            icon: Icons.info_outline,
-            label: "App Version",
-            trailing: Text("1.0.0", style: TextStyle(color: AppColors.textSecondary(context), fontSize: 14)),
-            onTap: () {},
+            icon: Icons.support_agent_outlined,
+            label: "Help & support",
+            subtitle: "User guide, FAQs, billing and troubleshooting",
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const HelpSupportScreen()),
+            ),
           ),
         ],
       ),
     );
+  }
+
+  Widget _buildCommunityCard() {
+    return Container(
+      decoration: _cardBox(),
+      child: _buildLegalRow(
+        icon: Icons.camera_alt_outlined,
+        label: "Instagram",
+        subtitle: "Follow SparkMate for news and dating tips",
+        trailing: Icon(Icons.open_in_new_rounded, size: 18, color: AppColors.textSecondary(context)),
+        onTap: _openInstagram,
+      ),
+    );
+  }
+
+  Future<void> _openInstagram() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final ok = await launchUrl(Uri.parse(AppInfo.instagramUrl), mode: LaunchMode.externalApplication)
+        .catchError((_) => false);
+    if (!ok) {
+      messenger.showSnackBar(const SnackBar(content: Text("Couldn't open Instagram.")));
+    }
+  }
+
+  /// A polished bottom sheet for choosing who shows up in Discover.
+  Future<void> _pickInterestedIn() async {
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (_) => _InterestedInSheet(current: selectedInterestedIn),
+    );
+    if (picked != null && mounted) setState(() => selectedInterestedIn = picked);
   }
 
   Widget _buildAccountCard() {
@@ -579,10 +654,14 @@ Widget _buildSectionHeader(String title) {
     required String label,
     required VoidCallback onTap,
     Widget? trailing,
+    String? subtitle,
   }) {
     return ListTile(
       leading: Icon(icon, color: AppColors.textPrimary(context), size: 22),
       title: Text(label, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+      subtitle: subtitle == null
+          ? null
+          : Text(subtitle, style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary(context))),
       trailing: trailing ?? Icon(Icons.chevron_right, color: AppColors.textSecondary(context)),
       onTap: onTap,
     );
@@ -612,4 +691,139 @@ Future<void> logOut(BuildContext context) async {
   final navigator = Navigator.of(context);
   await AuthService().signOut();
   navigator.popUntil((route) => route.isFirst);
+}
+
+
+class _InterestedInSheet extends StatefulWidget {
+  const _InterestedInSheet({required this.current});
+  final String current;
+
+  @override
+  State<_InterestedInSheet> createState() => _InterestedInSheetState();
+}
+
+class _InterestedInSheetState extends State<_InterestedInSheet> {
+  static const _options = <(String value, IconData icon, String hint)>[
+    ("Everyone", Icons.all_inclusive_rounded, "Show me everyone"),
+    ("Men", Icons.male_rounded, "Show me men"),
+    ("Women", Icons.female_rounded, "Show me women"),
+    ("Non-binary people", Icons.transgender_rounded, "Show me non-binary people"),
+  ];
+  late String _selected = widget.current;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+        decoration: BoxDecoration(
+          color: AppColors.surface(context),
+          borderRadius: BorderRadius.circular(28),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: AppColors.divider(context),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
+            Text("Who would you like to meet?", style: AppType.serif(context, size: 25)),
+            const SizedBox(height: 6),
+            Text("We'll show you people who match. You can change this any time.",
+                style: AppType.sans(context, size: 13.5, color: AppColors.textSecondary(context))),
+            const SizedBox(height: 18),
+            for (final o in _options) ...[
+              _option(o.$1, o.$2, o.$3),
+              const SizedBox(height: 10),
+            ],
+            const SizedBox(height: 6),
+            SizedBox(
+              width: double.infinity,
+              height: 52,
+              child: ElevatedButton(
+                onPressed: () => Navigator.pop(context, _selected),
+                style: ElevatedButton.styleFrom(
+                  elevation: 0,
+                  backgroundColor: AppColors.cta(context),
+                  foregroundColor: AppColors.onCta(context),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+                ),
+                child: Text("Done",
+                    style: AppType.sans(context, size: 16, weight: FontWeight.w700, color: AppColors.onCta(context))),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _option(String value, IconData icon, String hint) {
+    final on = value == _selected;
+    return GestureDetector(
+      onTap: () => setState(() => _selected = value),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOut,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+        decoration: BoxDecoration(
+          color: on ? AppColors.textPrimary(context) : AppColors.surfaceAlt(context),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: on ? AppColors.textPrimary(context) : AppColors.divider(context)),
+        ),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: on
+                    ? AppColors.background(context).withValues(alpha: 0.15)
+                    : AppColors.surface(context),
+              ),
+              child: Icon(icon, size: 20, color: on ? AppColors.background(context) : AppColors.textPrimary(context)),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(value,
+                      style: AppType.sans(context,
+                          size: 15.5,
+                          weight: FontWeight.w600,
+                          color: on ? AppColors.background(context) : AppColors.textPrimary(context))),
+                  const SizedBox(height: 2),
+                  Text(hint,
+                      style: AppType.sans(context,
+                          size: 12.5,
+                          color: on
+                              ? AppColors.background(context).withValues(alpha: 0.7)
+                              : AppColors.textSecondary(context))),
+                ],
+              ),
+            ),
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 200),
+              child: Icon(
+                on ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                key: ValueKey(on),
+                size: 22,
+                color: on ? AppColors.background(context) : AppColors.textTertiary(context),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

@@ -55,7 +55,13 @@ class PulseCard {
   int? get age => (data['age'] as num?)?.toInt();
   String get photoUrl => (data['photoUrl'] ?? '').toString();
   bool get verified => data['verified'] == true;
-  double? get distanceMiles => (data['distanceMiles'] as num?)?.toDouble();
+  /// Distance in km. Older servers only send miles, so convert those.
+  double? get distanceKm {
+    final km = (data['distanceKm'] as num?)?.toDouble();
+    if (km != null) return km;
+    final miles = (data['distanceMiles'] as num?)?.toDouble();
+    return miles == null ? null : miles * 1.60934;
+  }
   String get option => (data['option'] ?? 'A').toString();
   String get take => (data['take'] ?? '').toString();
   bool get matched => data['vibe'] == 'matched';

@@ -72,7 +72,7 @@ const PREMIUM_DAILY_PULSE_LIKES = 20;
 const PULSE_TAKE_MAX = 120;
 const PULSE_MAX_PINNED = 3;
 const PULSE_MIN_FEED = 10; // below this, widen the radius
-const PULSE_WIDE_RADIUS_MILES = 31; // ~50 km
+const PULSE_WIDE_RADIUS_KM = 50;
 const PULSE_REACTIONS = {
   agree: "💯 100% Agree",
   laugh: "😂 Made me laugh",
@@ -702,20 +702,20 @@ function publicPrompt(id, p) {
 }
 
 /**
- * Distance in miles between two points (the app shows miles too).
+ * Distance in kilometres between two points (the app shows km too).
  * @param {number} lat1
  * @param {number} lng1
  * @param {number} lat2
  * @param {number} lng2
  * @return {number}
  */
-function milesBetween(lat1, lng1, lat2, lng2) {
+function kmBetween(lat1, lng1, lat2, lng2) {
   const rad = (d) => d * Math.PI / 180;
   const dLat = rad(lat2 - lat1);
   const dLng = rad(lng2 - lng1);
   const h = Math.sin(dLat / 2) ** 2 +
     Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(dLng / 2) ** 2;
-  return 3958.8 * 2 * Math.asin(Math.sqrt(h));
+  return 6371 * 2 * Math.asin(Math.sqrt(h));
 }
 
 /**
@@ -867,7 +867,7 @@ exports.getPulseFeed = onCall(
       const filters = me.filters || {};
       const minAge = Number(filters.minAge) || 18;
       const maxAge = Number(filters.maxAge) || 60;
-      const maxDistance = Number(filters.maxDistance) || 100;
+      const maxDistance = Number(filters.maxDistance) || 100; // km
       const myLat = typeof me.latitude === "number" ? me.latitude : null;
       const myLng = typeof me.longitude === "number" ? me.longitude : null;
 
@@ -881,10 +881,10 @@ exports.getPulseFeed = onCall(
         if (!wantsGender(filters.interestedIn, d.gender)) return;
         const age = Number(d.age) || 0;
         if (age > 0 && (age < minAge || age > maxAge)) return;
-        let miles = null;
+        let km = null;
         if (myLat !== null && typeof d.latitude === "number" &&
             typeof d.longitude === "number") {
-          miles = milesBetween(myLat, myLng, d.latitude, d.longitude);
+          km = kmBetween(myLat, myLng, d.latitude, d.longitude);
         }
         const a = answer.data();
         people.push({
@@ -893,7 +893,7 @@ exports.getPulseFeed = onCall(
           age: age || null,
           photoUrl: d.photoUrl || "",
           verified: d.verificationStatus === "verified",
-          miles,
+          km,
           option: a.option,
           take: a.take || "",
           createdAt: a.createdAt ? a.createdAt.toMillis() : 0,
@@ -901,11 +901,11 @@ exports.getPulseFeed = onCall(
       });
 
       // Small user base: widen the radius rather than show an empty feed.
-      const within = (r) => people.filter((p) => p.miles === null || p.miles <= r);
+      const within = (r) => people.filter((p) => p.km === null || p.km <= r);
       let feed = within(maxDistance);
       let expanded = false;
-      if (feed.length < PULSE_MIN_FEED && maxDistance < PULSE_WIDE_RADIUS_MILES) {
-        feed = within(PULSE_WIDE_RADIUS_MILES);
+      if (feed.length < PULSE_MIN_FEED && maxDistance < PULSE_WIDE_RADIUS_KM) {
+        feed = within(PULSE_WIDE_RADIUS_KM);
         expanded = true;
       }
       if (feed.length < PULSE_MIN_FEED && feed.length < people.length) {
@@ -934,7 +934,9 @@ exports.getPulseFeed = onCall(
         age: p.age,
         photoUrl: p.photoUrl,
         verified: p.verified,
-        distanceMiles: p.miles === null ? null : Math.round(p.miles * 10) / 10,
+        distanceKm: p.km === null ? null : Math.round(p.km * 10) / 10,
+        // Kept for app builds from before the switch to km.
+        distanceMiles: p.km === null ? null : Math.round(p.km / 1.60934 * 10) / 10,
         option: p.option,
         take: p.take,
         createdAt: p.createdAt,

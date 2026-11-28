@@ -609,10 +609,10 @@ class _PulseAnswerCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final distance = card.distanceMiles;
+    final distance = card.distanceKm;
     final details = [
       if (card.age != null) '${card.age}',
-      if (distance != null) '${distance < 10 ? distance.toStringAsFixed(1) : distance.round()} mi away',
+      if (distance != null) '${distance < 10 ? distance.toStringAsFixed(1) : distance.round()} km away',
     ].join(' · ');
 
     return SparkCard(

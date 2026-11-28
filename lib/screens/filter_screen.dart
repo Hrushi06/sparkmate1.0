@@ -20,7 +20,7 @@ class FilterScreen extends StatefulWidget {
 class _FilterScreenState extends State<FilterScreen> {
   static const _genders = ['Men', 'Women', 'Non-binary people', 'Everyone'];
   static const _ageMin = 18.0, _ageMax = 60.0;
-  static const _distMin = 2.0, _distMax = 100.0;
+  static const _distMin = 2.0, _distMax = 150.0; // km
 
   bool _loading = true;
   bool _saving = false;
@@ -213,7 +213,7 @@ class _FilterScreenState extends State<FilterScreen> {
                         const SizedBox(height: 14),
                         _rangeCard(
                           title: 'Distance',
-                          value: _distance >= _distMax ? 'Anywhere' : 'Up to ${_distance.round()} mi',
+                          value: _distance >= _distMax ? 'Anywhere' : 'Up to ${_distance.round()} km',
                           child: Slider(
                             value: _distance,
                             min: _distMin,

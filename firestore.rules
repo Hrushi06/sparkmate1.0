@@ -294,6 +294,20 @@ service cloud.firestore {
       allow read, update, delete: if false;
     }
 
+    // ── Feedback (Settings → Contact us) ─────────────────────
+    // Write-only for members; the team reads it from the console.
+    match /feedback/{feedbackId} {
+      allow create: if isAuthenticated()
+        && request.resource.data.uid == me()
+        && request.resource.data.category in
+             ['safety', 'bug', 'idea', 'billing', 'account', 'other']
+        && request.resource.data.message is string
+        && request.resource.data.message.size() >= 10
+        && request.resource.data.message.size() <= 1500
+        && request.resource.data.createdAt == request.time;
+      allow read, update, delete: if false;
+    }
+
     // ── Stories ──────────────────────────────────────────────
     match /stories/{storyId} {
       allow read: if isAuthenticated();

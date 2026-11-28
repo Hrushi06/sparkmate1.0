@@ -7,6 +7,7 @@ import 'package:razorpay_flutter/razorpay_flutter.dart';
 import 'package:sparkmate/screens/terms_screen.dart';
 import 'package:sparkmate/screens/privacy_policy_screen.dart';
 import 'package:sparkmate/theme/app_colors.dart';
+import 'package:sparkmate/data/premium_features.dart';
 
 class PremiumPaywallScreen extends StatefulWidget {
   const PremiumPaywallScreen({super.key});
@@ -44,29 +45,6 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> {
       "price": "₹899",
       "amountInPaise": 89900,
       "discount": "BEST VALUE",
-    },
-  ];
-
-  final List<Map<String, dynamic>> _features = [
-    {
-      "icon": Icons.favorite,
-      "title": "1000 Swipes a Day",
-      "subtitle": "Up from 30 a day on the free plan",
-    },
-    {
-      "icon": Icons.visibility,
-      "title": "See Who Liked You",
-      "subtitle": "Match instantly with people who already liked you",
-    },
-    {
-      "icon": Icons.bolt,
-      "title": "20 Pulse Likes a Day",
-      "subtitle": "React to more Daily Pulse answers (5 a day on the free plan)",
-    },
-    {
-      "icon": Icons.star,
-      "title": "5 Super Likes a Day",
-      "subtitle": "Stand out and get noticed faster",
     },
   ];
 
@@ -252,9 +230,9 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> {
                 Expanded(
                   child: ListView.builder(
                     padding: const EdgeInsets.symmetric(horizontal: 24),
-                    itemCount: _features.length,
+                    itemCount: PremiumFeatures.all.length,
                     itemBuilder: (context, index) {
-                      final feature = _features[index];
+                      final feature = PremiumFeatures.all[index];
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 24),
                         child: Row(
@@ -265,7 +243,7 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> {
                                 color: AppColors.gold.withValues(alpha: 0.2),
                                 shape: BoxShape.circle,
                               ),
-                              child: Icon(feature['icon'], color: AppColors.gold, size: 28),
+                              child: Icon(feature.icon, color: AppColors.gold, size: 28),
                             ),
                             const SizedBox(width: 16),
                             Expanded(
@@ -273,7 +251,7 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    feature['title'],
+                                    feature.title,
                                     style: const TextStyle(
                                       color: Colors.white,
                                       fontSize: 18,
@@ -282,7 +260,7 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> {
                                   ),
                                   const SizedBox(height: 4),
                                   Text(
-                                    feature['subtitle'],
+                                    feature.subtitle,
                                     style: TextStyle(
                                       color: Colors.white.withValues(alpha: 0.6),
                                       fontSize: 14,
