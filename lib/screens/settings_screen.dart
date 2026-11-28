@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:sparkmate/theme/app_colors.dart';
+import 'package:sparkmate/data/profile_options.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_animate/flutter_animate.dart';
@@ -27,7 +28,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   final currentUser = FirebaseAuth.instance.currentUser!;
   bool isLoading = true;
   bool isSaving = false;
-  static const double _distMin = 5, _distMax = 150; // km
+  static const double _distMin = 5, _distMax = ProfileOptions.anywhereKm; // km
 
   // Filter state
   String selectedInterestedIn = "Everyone";
@@ -90,7 +91,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           }
           minAge = (filters["minAge"] ?? 18).toDouble();
           maxAge = (filters["maxAge"] ?? 60).toDouble();
-          maxDistance = ((filters["maxDistance"] as num?) ?? 50).toDouble().clamp(_distMin, _distMax);
+          maxDistance = ProfileOptions.maxDistanceKm(filters, fallback: 50).clamp(_distMin, _distMax);
           passportLocation = filters["passportLocation"] ?? "";
           minHeight = (filters["minHeight"] ?? 140).toDouble();
         }
@@ -124,6 +125,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         "filters.minAge": minAge.toInt(),
         "filters.maxAge": maxAge.toInt(),
         "filters.maxDistance": maxDistance.toInt(),
+        "filters.distanceUnit": "km",
         "filters.passportLocation": passportLocation,
         "filters.minHeight": minHeight.toInt(),
         "settings.pushNewMatches": pushNewMatches,
@@ -377,7 +379,7 @@ Widget _buildSectionHeader(String title) {
                       style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: AppColors.textPrimary(context)),
                     ),
                     Text(
-                      "${maxDistance.toInt()} km",
+                      maxDistance >= _distMax ? "Anywhere" : "${maxDistance.toInt()} km",
                       style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.themePrimary(context)),
                     ),
                   ],

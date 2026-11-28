@@ -20,7 +20,7 @@ class FilterScreen extends StatefulWidget {
 class _FilterScreenState extends State<FilterScreen> {
   static const _genders = ['Men', 'Women', 'Non-binary people', 'Everyone'];
   static const _ageMin = 18.0, _ageMax = 60.0;
-  static const _distMin = 2.0, _distMax = 150.0; // km
+  static const _distMin = 2.0, _distMax = ProfileOptions.anywhereKm; // km
 
   bool _loading = true;
   bool _saving = false;
@@ -74,7 +74,7 @@ class _FilterScreenState extends State<FilterScreen> {
           ((f['minAge'] as num?) ?? 18).toDouble().clamp(_ageMin, _ageMax),
           ((f['maxAge'] as num?) ?? 35).toDouble().clamp(_ageMin, _ageMax),
         );
-        _distance = ((f['maxDistance'] as num?) ?? 50).toDouble().clamp(_distMin, _distMax);
+        _distance = ProfileOptions.maxDistanceKm(f, fallback: 50).clamp(_distMin, _distMax);
         _height = RangeValues(
           ((f['minHeight'] as num?) ?? ProfileOptions.minHeightCm)
               .toDouble()
@@ -106,6 +106,7 @@ class _FilterScreenState extends State<FilterScreen> {
           'minAge': _age.start.round(),
           'maxAge': _age.end.round(),
           'maxDistance': _distance.round(),
+          'distanceUnit': 'km',
           'minHeight': _height.start.round(),
           'maxHeight': _height.end.round(),
           'verifiedOnly': _verifiedOnly,

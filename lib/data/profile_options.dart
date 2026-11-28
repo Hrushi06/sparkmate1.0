@@ -13,6 +13,18 @@ class ProfileOption {
 class ProfileOptions {
   ProfileOptions._();
 
+  /// Top of the distance sliders; at or past it means "Anywhere" (no limit).
+  /// Must match DISTANCE_ANYWHERE_KM in functions/index.js.
+  static const double anywhereKm = 150;
+
+  /// filters.maxDistance in km. It was saved in miles before the app
+  /// switched to km; those docs have no `distanceUnit: "km"`, so convert.
+  static double maxDistanceKm(Map? filters, {double fallback = 100}) {
+    final raw = (filters?['maxDistance'] as num?)?.toDouble();
+    if (raw == null) return fallback;
+    return filters?['distanceUnit'] == 'km' ? raw : raw * 1.60934;
+  }
+
   static const int maxPhotos = 6;
 
   /// The first [facePhotoSlots] photos must clearly show the owner's face.

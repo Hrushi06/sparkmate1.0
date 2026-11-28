@@ -102,7 +102,8 @@ class _SwipeScreenState extends State<SwipeScreen> {
       final maxAge = ((filters?["maxAge"] as num?) ?? 60).toInt();
       final minHeight = ((filters?["minHeight"] as num?) ?? ProfileOptions.minHeightCm).toInt();
       final maxHeight = ((filters?["maxHeight"] as num?) ?? ProfileOptions.maxHeightCm).toInt();
-      final maxDistance = ((filters?["maxDistance"] as num?) ?? 100).toInt();
+      final maxDistance = ProfileOptions.maxDistanceKm(filters);
+      final anywhere = maxDistance >= ProfileOptions.anywhereKm;
       final verifiedOnly = filters?["verifiedOnly"] == true;
       final expandSearch = filters?["expandSearch"] != false;
       Set<String> pref(String key) =>
@@ -255,7 +256,7 @@ class _SwipeScreenState extends State<SwipeScreen> {
         },
       );
 
-      final tooFar = calculatedDistance != null && calculatedDistance > maxDistance;
+      final tooFar = !anywhere && calculatedDistance != null && calculatedDistance > maxDistance;
       if (tooFar && !expandSearch) continue;
       if (tooFar || !prefsOk) {
         itemsIgnoringDistance.add(swipeItem);
@@ -417,7 +418,16 @@ class _SwipeScreenState extends State<SwipeScreen> {
     if (_rewinding) return;
     if (!_isPremium) {
       // Re-check in case they just bought it.
-      _isPremium = await SwipeLimitService.isPremiumUser();
+      try {
+        _isPremium = await SwipeLimitService.isPremiumUser();
+      } catch (e) {
+        debugPrint("Rewind premium check failed: $e");
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text("Couldn't check your plan. Check your connection and try again."),
+        ));
+        return;
+      }
       if (!mounted) return;
       if (!_isPremium) {
         _showRewindPaywall();

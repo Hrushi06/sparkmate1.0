@@ -73,6 +73,9 @@ const PULSE_TAKE_MAX = 120;
 const PULSE_MAX_PINNED = 3;
 const PULSE_MIN_FEED = 10; // below this, widen the radius
 const PULSE_WIDE_RADIUS_KM = 50;
+// Top of the app's distance slider: at or past it means "Anywhere".
+// Must match ProfileOptions.anywhereKm in the app.
+const DISTANCE_ANYWHERE_KM = 150;
 const PULSE_REACTIONS = {
   agree: "💯 100% Agree",
   laugh: "😂 Made me laugh",
@@ -867,7 +870,11 @@ exports.getPulseFeed = onCall(
       const filters = me.filters || {};
       const minAge = Number(filters.minAge) || 18;
       const maxAge = Number(filters.maxAge) || 60;
-      const maxDistance = Number(filters.maxDistance) || 100; // km
+      // Saved in miles before the switch to km (no distanceUnit).
+      const rawDistance = Number(filters.maxDistance) || 0;
+      const maxDistance = !rawDistance ? 100 :
+        filters.distanceUnit === "km" ? rawDistance : rawDistance * 1.60934;
+      const anywhere = maxDistance >= DISTANCE_ANYWHERE_KM;
       const myLat = typeof me.latitude === "number" ? me.latitude : null;
       const myLng = typeof me.longitude === "number" ? me.longitude : null;
 
@@ -902,7 +909,7 @@ exports.getPulseFeed = onCall(
 
       // Small user base: widen the radius rather than show an empty feed.
       const within = (r) => people.filter((p) => p.km === null || p.km <= r);
-      let feed = within(maxDistance);
+      let feed = anywhere ? people : within(maxDistance);
       let expanded = false;
       if (feed.length < PULSE_MIN_FEED && maxDistance < PULSE_WIDE_RADIUS_KM) {
         feed = within(PULSE_WIDE_RADIUS_KM);
