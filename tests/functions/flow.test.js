@@ -51,16 +51,24 @@ test("blocked users never match", async () => {
   assert.equal(await exists("matches/c/users/d"), false);
 });
 
-test("free users are cut off after 25 swipes; premium is not", async () => {
-  for (let i = 0; i < 27; i++) {
+test("free users are cut off after 30 swipes; premium is not", async () => {
+  for (let i = 0; i < 32; i++) {
     await db.doc(`swipes/free/passed/x${i}`).set({timestamp: FieldValue.serverTimestamp()});
     await db.doc(`swipes/rich/passed/x${i}`).set({timestamp: FieldValue.serverTimestamp()});
   }
   const countPassed = (uid) => db.collection(`swipes/${uid}/passed`).get().then((s) => s.size);
-  assert.ok(await waitFor(async () => (await countPassed("free")) === 25, 30000),
+  assert.ok(await waitFor(async () => (await countPassed("free")) === 30, 30000),
       "free user's extra swipes deleted");
-  assert.equal((await db.doc("swipe_counts/free").get()).data().count, 25);
-  assert.equal(await countPassed("rich"), 27);
+  assert.equal((await db.doc("swipe_counts/free").get()).data().count, 30);
+  assert.equal(await countPassed("rich"), 32);
+});
+
+test("nobody matches with a banned account", async () => {
+  await db.doc("users/banned").set({name: "banned", age: 30, isBanned: true});
+  await like("banned", "d");
+  await like("d", "banned");
+  await new Promise((r) => setTimeout(r, 3000));
+  assert.equal(await exists("matches/d/users/banned"), false);
 });
 
 test("free users get 1 super like per day", async () => {

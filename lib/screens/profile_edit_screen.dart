@@ -156,11 +156,6 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
     }
   }
 
-  bool _validAge(String text) {
-    final value = int.tryParse(text.trim());
-    return value != null && value >= 18 && value <= 100;
-  }
-
   Future<void> saveProfile() async {
     if (nameController.text.trim().length < 2) {
       _toast("Please enter your name");
@@ -172,8 +167,6 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
       await FirebaseFirestore.instance.collection("users").doc(uid).update({
         "name": nameController.text.trim(),
         "bio": bioController.text.trim(),
-        // Ages under 18 are rejected by the security rules; keep the old one.
-        if (_validAge(ageController.text)) "age": int.parse(ageController.text.trim()),
         "gender": selectedGender ?? "",
         "location": locationController.text.trim(),
         "latitude": Backend.coarse(latitude),
@@ -410,7 +403,9 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
             _eyebrow("About you"),
             _buildField("Name", nameController),
             const SizedBox(height: 14),
-            _buildField("Age", ageController, type: TextInputType.number),
+            // Age comes from the birthday given at signup, so it can't be edited.
+            _buildField("Age", ageController,
+                readOnly: true, helper: "Based on your birthday. Updates automatically."),
             const SizedBox(height: 14),
             _buildLocationField(),
             const SizedBox(height: 14),
@@ -714,13 +709,18 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
 
   Widget _buildField(String label, TextEditingController ctrl,
       {TextInputType type = TextInputType.text,
-      int maxLines = 1}) {
+      int maxLines = 1,
+      bool readOnly = false,
+      String? helper}) {
     return TextField(
       controller: ctrl,
       keyboardType: type,
       maxLines: maxLines,
+      readOnly: readOnly,
+      enableInteractiveSelection: !readOnly,
       decoration: InputDecoration(
         labelText: label,
+        helperText: helper,
         border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(12)),
         focusedBorder: OutlineInputBorder(

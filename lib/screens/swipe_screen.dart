@@ -18,6 +18,7 @@ import 'package:sparkmate/utils/compatibility_calculator.dart';
 import 'package:sparkmate/theme/app_type.dart';
 import 'package:sparkmate/data/profile_options.dart';
 import 'package:sparkmate/screens/profile_detail_screen.dart';
+import 'package:sparkmate/screens/auth_gate.dart';
 
 
 class SwipeScreen extends StatefulWidget {
@@ -156,6 +157,9 @@ class _SwipeScreenState extends State<SwipeScreen> {
 
       // Ghost Mode Check
       if (data["isGhostMode"] == true) continue;
+      // Banned accounts and people who haven't finished signing up.
+      if (data["isBanned"] == true) continue;
+      if (!AuthGate.hasProfile(data)) continue;
 
       if (interestedIn != "Everyone") {
         String targetGender = "";
@@ -356,7 +360,31 @@ class _SwipeScreenState extends State<SwipeScreen> {
       return;
     }
 
-    final lastSwipe = _swipeHistory.removeLast();
+    final lastSwipe = _swipeHistory.last;
+    if (lastSwipe["action"] != "passed") {
+      // A like that already became a match can't be taken back here;
+      // that would leave the match and chat behind.
+      var matched = false;
+      try {
+        final doc = await FirebaseFirestore.instance
+            .collection("matches")
+            .doc(currentUser.uid)
+            .collection("users")
+            .doc(lastSwipe["id"] as String)
+            .get();
+        matched = doc.exists;
+      } catch (e) {
+        debugPrint("Rewind match check failed: $e");
+      }
+      if (!mounted) return;
+      if (matched) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text("You've already matched with them. To undo it, unmatch from the chat."),
+        ));
+        return;
+      }
+    }
+    _swipeHistory.removeLast();
     // Bring the card back first so it feels instant.
     _deck.rewind();
     // The server keeps today's count, so the counter isn't refunded.

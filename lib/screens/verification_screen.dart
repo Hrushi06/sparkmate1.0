@@ -347,6 +347,8 @@ class _VerificationScreenState extends State<VerificationScreen> {
         return AppColors.success;
       case "pending":
         return Colors.orange;
+      case "rejected":
+        return AppColors.error;
       default:
         return AppColors.textTertiary(context);
     }
@@ -358,6 +360,8 @@ class _VerificationScreenState extends State<VerificationScreen> {
         return Icons.verified;
       case "pending":
         return Icons.hourglass_top;
+      case "rejected":
+        return Icons.error_outline;
       default:
         return Icons.shield_outlined;
     }
@@ -369,6 +373,8 @@ class _VerificationScreenState extends State<VerificationScreen> {
         return "Verified Profile";
       case "pending":
         return "Verification Pending";
+      case "rejected":
+        return "Not Approved";
       default:
         return "Not Verified";
     }
@@ -380,6 +386,8 @@ class _VerificationScreenState extends State<VerificationScreen> {
         return "You have a blue verified badge ✅";
       case "pending":
         return "Under review — usually 24hrs";
+      case "rejected":
+        return "We couldn't match your selfie to your photos. Please try again.";
       default:
         return "Verify to get more matches";
     }

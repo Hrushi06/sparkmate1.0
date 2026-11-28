@@ -182,10 +182,17 @@ async function getName(uid) {
 /**
  * Sends a push notification and clears dead tokens.
  * @param {string} uid recipient
- * @param {object} opts {title, body, data, channelId, priority}
+ * @param {object} opts {title, body, data, channelId, priority, pref}
+ *   pref: the Settings switch that can turn this kind of push off
+ *   (settings.pushNewMatches / pushNewMessages / pushProfileLikes).
  * @return {Promise<void>}
  */
-async function sendPush(uid, {title, body, data, channelId, priority}) {
+async function sendPush(uid, {title, body, data, channelId, priority, pref}) {
+  if (pref) {
+    const user = await db.doc(`users/${uid}`).get();
+    const settings = (user.exists && user.data().settings) || {};
+    if (settings[pref] === false) return;
+  }
   const token = await getFcmToken(uid);
   if (!token) return;
   try {
@@ -242,7 +249,8 @@ async function createMatch(a, b, source, pulse = null) {
 }
 
 /**
- * Removes the match and deletes the whole chat (including messages).
+ * Removes the match and deletes the whole chat: messages, and the photos
+ * and voice notes sent in it.
  * @param {string} a
  * @param {string} b
  * @return {Promise<void>}
@@ -252,7 +260,10 @@ async function removeMatchAndChat(a, b) {
   batch.delete(db.doc(`matches/${a}/users/${b}`));
   batch.delete(db.doc(`matches/${b}/users/${a}`));
   await batch.commit();
-  await db.recursiveDelete(db.doc(`chats/${chatIdFor(a, b)}`));
+  const chatId = chatIdFor(a, b);
+  await db.recursiveDelete(db.doc(`chats/${chatId}`));
+  await getStorage().bucket().deleteFiles({prefix: `chats/${chatId}/`})
+      .catch((e) => logger.warn(`Chat media cleanup for ${chatId}: ${e}`));
 }
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -318,6 +329,9 @@ async function handleSwipe(kind, event) {
   if (kind === "passed") return;
 
   if (await isBlockedEitherWay(uid, otherUid)) return;
+  // Never match with, or notify, a banned or deleted account.
+  const otherSnap = await db.doc(`users/${otherUid}`).get();
+  if (!otherSnap.exists || otherSnap.data().isBanned === true) return;
 
   // 2. Reverse index so "Who liked you" never needs to scan all users.
   //    A Pulse Like also carries the answer it was for, so the Likes tab
@@ -368,6 +382,7 @@ async function handleSwipe(kind, event) {
       body: `${likerName} reacted ${reaction} to your take.`,
       data: {type: "like", likerUserId: uid},
       channelId: "likes",
+      pref: "pushProfileLikes",
     });
   } else if (kind === "superLiked") {
     await sendPush(otherUid, {
@@ -375,15 +390,16 @@ async function handleSwipe(kind, event) {
       body: `${likerName} thinks you're super! Tap to see who.`,
       data: {type: "superlike", likerUserId: uid},
       channelId: "likes",
+      pref: "pushProfileLikes",
     });
   } else {
-    const likedSnap = await db.doc(`users/${otherUid}`).get();
-    if (isPremiumActive(likedSnap.data())) {
+    if (isPremiumActive(otherSnap.data())) {
       await sendPush(otherUid, {
         title: "Someone likes you! 💕",
         body: `${likerName} just liked your profile. Check it out!`,
         data: {type: "like", likerUserId: uid},
         channelId: "likes",
+        pref: "pushProfileLikes",
         priority: "default",
       });
     }
@@ -438,6 +454,7 @@ exports.onNewMatch = onDocumentCreated(
           matchedUserName: matchedName,
         },
         channelId: "matches",
+        pref: "pushNewMatches",
       });
     },
 );
@@ -469,6 +486,7 @@ exports.onNewMessage = onDocumentCreated(
           senderName,
         },
         channelId: "messages",
+        pref: "pushNewMessages",
       });
     },
 );
@@ -532,6 +550,7 @@ exports.onProfileViewed = onDocumentCreated(
         body: `${viewerName} just checked out your profile!`,
         data: {type: "view", viewerUserId},
         channelId: "views",
+        pref: "pushProfileLikes",
         priority: "default",
       });
     },
@@ -1109,6 +1128,7 @@ exports.deleteAccount = onCall(
         bucket.deleteFiles({prefix: `user_photos/${uid}/`}),
         bucket.deleteFiles({prefix: `profile_images/${uid}.jpg`}),
         bucket.deleteFiles({prefix: `stories/${uid}_`}),
+        bucket.file(`verifications/${uid}.jpg`).delete({ignoreNotFound: true}),
       ]).catch((e) => logger.warn(`Storage cleanup for ${uid}: ${e}`));
 
       // 6. The profile (with private info and block list), then the login.

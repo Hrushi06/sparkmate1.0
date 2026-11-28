@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -6,51 +8,93 @@ import 'profile_setup_screen.dart';
 import 'package:sparkmate/screens/main_screen.dart';
 import 'package:sparkmate/theme/app_colors.dart';
 
+/// Decides what the app shows: login, profile setup or the main tabs.
+///
+/// This is the only place that switches between them. Login and setup
+/// screens never navigate to the next step themselves; they just sign in
+/// or save the profile and AuthGate follows. Because AuthGate stays at the
+/// bottom of the navigation stack, signing out (or deleting the account)
+/// always lands back on the login screen.
 class AuthGate extends StatelessWidget {
   const AuthGate({super.key});
 
+  /// True while a login screen is still finishing a sign-in (device check,
+  /// writing the new account's first data). The login screen stays on
+  /// screen until then, so it can show errors and its own progress.
+  static final ValueNotifier<bool> signingIn = ValueNotifier(false);
+
+  /// Whether a user document counts as a finished profile.
+  static bool hasProfile(Map<String, dynamic>? data) =>
+      data != null && data['name'] != null && data['age'] != null && data['bio'] != null;
+
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<User?>(
-      stream: FirebaseAuth.instance.authStateChanges(),
-      builder: (context, authSnapshot) {
-        if (authSnapshot.connectionState == ConnectionState.waiting) {
-          return const _LoadingScreen();
-        }
-
-        if (authSnapshot.data == null) {
-          return const EmailLoginScreen();
-        }
-
-        final uid = authSnapshot.data!.uid;
-
-        return FutureBuilder<DocumentSnapshot>(
-          future: FirebaseFirestore.instance
-              .collection('users')
-              .doc(uid)
-              .get(),
-          builder: (context, userSnapshot) {
-            if (userSnapshot.connectionState == ConnectionState.waiting) {
-              return const _LoadingScreen();
-            }
-
-            final data =
-                userSnapshot.data?.data() as Map<String, dynamic>?;
-
-            final hasProfile = data != null &&
-                data['name'] != null &&
-                data['age'] != null &&
-                data['bio'] != null;
-
-            if (!hasProfile) {
-              return const ProfileSetupScreen();
-            }
-
-            return const MainScreen();
-          },
-        );
-      },
+    return ValueListenableBuilder<bool>(
+      valueListenable: signingIn,
+      builder: (context, busy, _) => StreamBuilder<User?>(
+        stream: FirebaseAuth.instance.authStateChanges(),
+        builder: (context, authSnapshot) {
+          if (authSnapshot.connectionState == ConnectionState.waiting) {
+            return const _LoadingScreen();
+          }
+          final user = authSnapshot.data;
+          if (user == null || busy) return const EmailLoginScreen();
+          return _ProfileGate(key: ValueKey(user.uid), uid: user.uid);
+        },
+      ),
     );
+  }
+}
+
+/// Follows the signed-in user's profile, so finishing setup switches
+/// straight to the main tabs.
+class _ProfileGate extends StatefulWidget {
+  const _ProfileGate({super.key, required this.uid});
+  final String uid;
+
+  @override
+  State<_ProfileGate> createState() => _ProfileGateState();
+}
+
+class _ProfileGateState extends State<_ProfileGate> {
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _sub;
+  bool? _hasProfile;
+
+  @override
+  void initState() {
+    super.initState();
+    _sub = FirebaseFirestore.instance
+        .collection('users')
+        .doc(widget.uid)
+        .snapshots(includeMetadataChanges: true)
+        .listen((snap) {
+      // Offline with nothing cached says "no document"; wait for the
+      // server rather than sending an existing user to setup.
+      if (!snap.exists && snap.metadata.isFromCache) return;
+      final complete = AuthGate.hasProfile(snap.data());
+      if (complete != _hasProfile && mounted) setState(() => _hasProfile = complete);
+    }, onError: (Object e) {
+      debugPrint('AuthGate profile listener: $e');
+      if (_hasProfile == null && mounted) setState(() => _hasProfile = false);
+    });
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    switch (_hasProfile) {
+      case null:
+        return const _LoadingScreen();
+      case false:
+        return const ProfileSetupScreen();
+      case true:
+        return const MainScreen();
+    }
   }
 }
 

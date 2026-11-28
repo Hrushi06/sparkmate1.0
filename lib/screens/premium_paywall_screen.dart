@@ -59,9 +59,9 @@ class _PremiumPaywallScreenState extends State<PremiumPaywallScreen> {
       "subtitle": "Match instantly with people who already liked you",
     },
     {
-      "icon": Icons.replay,
-      "title": "Unlimited Rewinds",
-      "subtitle": "Go back and swipe right on your accidental left swipes",
+      "icon": Icons.bolt,
+      "title": "20 Pulse Likes a Day",
+      "subtitle": "React to more Daily Pulse answers (5 a day on the free plan)",
     },
     {
       "icon": Icons.star,

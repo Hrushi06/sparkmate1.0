@@ -2,8 +2,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:sparkmate/services/age_service.dart';
 import 'package:sparkmate/data/profile_options.dart';
-import 'package:sparkmate/screens/main_screen.dart';
 import 'package:sparkmate/services/photo_upload_service.dart';
 import 'package:sparkmate/theme/app_colors.dart';
 import 'package:sparkmate/theme/app_type.dart';
@@ -159,13 +159,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
     }
   }
 
-  int get age {
-    if (birthday == null) return 0;
-    final now = DateTime.now();
-    var a = now.year - birthday!.year;
-    if (now.month < birthday!.month || (now.month == birthday!.month && now.day < birthday!.day)) a--;
-    return a;
-  }
+  int get age => birthday == null ? 0 : AgeService.fromBirthday(birthday!);
 
   SetupStep? get _step => currentStep < activeSteps.length ? activeSteps[currentStep] : null;
 
@@ -251,13 +245,8 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
         "profileCompleted": true,
       }, SetOptions(merge: true));
 
-      if (mounted) {
-        Navigator.pushAndRemoveUntil(
-          context,
-          MaterialPageRoute(builder: (_) => const MainScreen()),
-          (route) => false,
-        );
-      }
+      // AuthGate is following this profile and switches to the main tabs
+      // as soon as the save lands. Nothing to navigate here.
     } catch (e) {
       if (!mounted) return;
       setState(() => isLoading = false);

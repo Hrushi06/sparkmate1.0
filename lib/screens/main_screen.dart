@@ -13,6 +13,7 @@ import 'package:sparkmate/screens/match_list_screen.dart';
 import 'package:sparkmate/screens/who_liked_you_screen.dart';
 import 'package:sparkmate/screens/pulse_screen.dart';
 import 'package:sparkmate/services/pulse_service.dart';
+import 'package:sparkmate/services/age_service.dart';
 import 'package:sparkmate/screens/profile_screen.dart';
 import 'package:sparkmate/theme/app_colors.dart';
 import 'package:sparkmate/services/notification_service.dart';
@@ -24,6 +25,10 @@ class MainScreen extends StatefulWidget {
   const MainScreen({super.key});
 
   static const pulseTab = 1;
+  static const likesTab = 3;
+
+  /// The tab on screen, so tabs can refresh when they're opened.
+  static final ValueNotifier<int> selectedTab = ValueNotifier(_MainScreenState._discoverIndex);
 
   /// Set to switch tabs from outside (e.g. tapping the Daily Pulse push).
   static final ValueNotifier<int?> requestedTab = ValueNotifier(null);
@@ -63,6 +68,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     _listenForCalls();
     // Ask for notifications first, then location, so the prompts never overlap.
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      unawaited(AgeService.sync());
       await NotificationService.initialize();
       await _maybeAskForLocation();
     });
@@ -97,6 +103,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
 
   void _select(int index) {
     if (index == MainScreen.pulseTab) _refreshPulse();
+    MainScreen.selectedTab.value = index;
     if (mounted) setState(() => _currentIndex = index);
   }
 

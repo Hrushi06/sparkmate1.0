@@ -9,6 +9,7 @@ import 'package:sparkmate/services/backend.dart';
 import 'package:sparkmate/services/match_service.dart';
 import 'package:sparkmate/services/swipe_limit_service.dart';
 import 'package:sparkmate/screens/match_popup_screen.dart';
+import 'package:sparkmate/screens/main_screen.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 class WhoLikedYouScreen extends StatefulWidget {
@@ -31,10 +32,29 @@ class _WhoLikedYouScreenState extends State<WhoLikedYouScreen> {
   void initState() {
     super.initState();
     loadLikedByUsers();
+    MainScreen.selectedTab.addListener(_onTabChanged);
   }
 
-  Future<void> loadLikedByUsers() async {
-    setState(() => isLoading = true);
+  @override
+  void dispose() {
+    MainScreen.selectedTab.removeListener(_onTabChanged);
+    super.dispose();
+  }
+
+  /// The tab stays alive in the background, so reload whenever it's opened.
+  void _onTabChanged() {
+    if (!widget.showBack && MainScreen.selectedTab.value == MainScreen.likesTab) {
+      loadLikedByUsers(quiet: true);
+    }
+  }
+
+  bool _loadingNow = false;
+
+  /// [quiet] keeps the current grid on screen while it reloads.
+  Future<void> loadLikedByUsers({bool quiet = false}) async {
+    if (_loadingNow) return;
+    _loadingNow = true;
+    if (!quiet) setState(() => isLoading = true);
 
     try {
       // The server keeps an index of who liked you and only returns full
@@ -56,7 +76,9 @@ class _WhoLikedYouScreenState extends State<WhoLikedYouScreen> {
         isLoading = false;
       });
     } catch (e) {
-      setState(() => isLoading = false);
+      if (mounted) setState(() => isLoading = false);
+    } finally {
+      _loadingNow = false;
     }
   }
 
@@ -79,10 +101,25 @@ class _WhoLikedYouScreenState extends State<WhoLikedYouScreen> {
               child: CircularProgressIndicator(
                   color: AppColors.themePrimary(context)))
           : likedByUsers.isEmpty
-              ? _buildEmptyState()
+              ? RefreshIndicator(
+                  onRefresh: () => loadLikedByUsers(quiet: true),
+                  color: AppColors.themePrimary(context),
+                  child: LayoutBuilder(
+                    builder: (context, box) => SingleChildScrollView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      child: SizedBox(height: box.maxHeight, child: _buildEmptyState()),
+                    ),
+                  ),
+                )
               : Column(
                   children: [
-                    Expanded(child: _buildGrid()),
+                    Expanded(
+                      child: RefreshIndicator(
+                        onRefresh: () => loadLikedByUsers(quiet: true),
+                        color: AppColors.themePrimary(context),
+                        child: _buildGrid(),
+                      ),
+                    ),
                     if (!isPremium && likedByUsers.length > 3)
                       _buildUpgradeBanner(),
                   ],
@@ -170,6 +207,7 @@ class _WhoLikedYouScreenState extends State<WhoLikedYouScreen> {
 
   Widget _buildGrid() {
     return GridView.builder(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.all(16),
       gridDelegate:
           const SliverGridDelegateWithFixedCrossAxisCount(

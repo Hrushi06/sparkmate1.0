@@ -6,6 +6,7 @@ import 'dart:io' show Platform;
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:sparkmate/services/backend.dart';
+import 'package:sparkmate/services/notification_service.dart';
 import 'package:sparkmate/services/pulse_service.dart';
 import 'package:sparkmate/services/revenue_cat_service.dart';
 
@@ -24,6 +25,8 @@ class AuthService {
       _auth.createUserWithEmailAndPassword(email: email, password: password);
 
   Future<void> signOut() async {
+    // Stop this phone getting the account's notifications.
+    await NotificationService.detachDevice();
     // Sign out from Google too if signed in via Google
     try {
       final googleSignIn = GoogleSignIn();

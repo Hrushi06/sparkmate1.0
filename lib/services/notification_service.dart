@@ -173,6 +173,28 @@ class NotificationService {
     }
   }
 
+  /// Call while still signed in, right before signing out: detaches this
+  /// phone from the account so its pushes stop arriving here, and the next
+  /// person to log in on this phone gets a fresh token of their own.
+  static Future<void> detachDevice() async {
+    await _tokenSub?.cancel();
+    _tokenSub = null;
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid != null) {
+      try {
+        await _tokenRef(uid).set({"fcmToken": FieldValue.delete()}, SetOptions(merge: true));
+      } catch (e) {
+        debugPrint("Couldn't clear FCM token: $e");
+      }
+    }
+    try {
+      // Invalidates the old token everywhere (and its topic subscriptions).
+      await _messaging.deleteToken();
+    } catch (e) {
+      debugPrint("Couldn't delete FCM token: $e");
+    }
+  }
+
   // Private doc: only the owner (and Cloud Functions) can read the token.
   static DocumentReference<Map<String, dynamic>> _tokenRef(String uid) =>
       FirebaseFirestore.instance

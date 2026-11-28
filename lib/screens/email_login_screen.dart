@@ -8,8 +8,7 @@ import 'package:sparkmate/services/auth_service.dart';
 import 'package:sparkmate/services/device_safety_service.dart';
 import 'package:sparkmate/screens/terms_screen.dart';
 import 'package:sparkmate/screens/privacy_policy_screen.dart';
-import 'package:sparkmate/screens/profile_setup_screen.dart';
-import 'package:sparkmate/screens/main_screen.dart';
+import 'package:sparkmate/screens/auth_gate.dart';
 import 'package:sparkmate/theme/app_colors.dart';
 
 // ─── Floating particle data ───────────────────────────────────────────────────
@@ -161,29 +160,16 @@ class _EmailLoginScreenState extends State<EmailLoginScreen>
     }
 
     setState(() => _isLoading = true);
+    // AuthGate keeps this screen up until we're done, then moves on to
+    // profile setup or the main tabs by itself.
+    AuthGate.signingIn.value = true;
     try {
       if (_isLogin) {
-        await FirebaseAuth.instance.signInWithEmailAndPassword(
+        final cred = await FirebaseAuth.instance.signInWithEmailAndPassword(
           email: email,
           password: password,
         );
-        if (!mounted) return;
-        final uid = FirebaseAuth.instance.currentUser!.uid;
-        await DeviceSafetyService().bindDeviceToUser(uid);
-        final doc = await FirebaseFirestore.instance
-            .collection('users')
-            .doc(uid)
-            .get();
-        if (!mounted) return;
-        final hasProfile = _hasProfile(doc.data());
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(
-            builder: (_) => hasProfile
-                ? const MainScreen()
-                : const ProfileSetupScreen(),
-          ),
-        );
+        await DeviceSafetyService().bindDeviceToUser(cred.user!.uid);
       } else {
         await DeviceSafetyService().checkDeviceEligibility();
         final cred = await FirebaseAuth.instance
@@ -209,49 +195,34 @@ class _EmailLoginScreenState extends State<EmailLoginScreen>
           'phone': _phoneCtrl.text.trim(),
         }, SetOptions(merge: true));
         await DeviceSafetyService().bindDeviceToUser(cred.user!.uid);
-        if (!mounted) return;
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(builder: (_) => const ProfileSetupScreen()),
-        );
       }
     } on FirebaseAuthException catch (e) {
-      if (!mounted) return;
-      _snack(_friendlyError(e.code));
+      if (mounted) _snack(_friendlyError(e.code));
+    } catch (e) {
+      debugPrint('Sign-in failed: $e');
+      if (mounted) _snack('Something went wrong. Check your connection and try again.');
     } finally {
+      AuthGate.signingIn.value = false;
       if (mounted) setState(() => _isLoading = false);
     }
   }
 
   Future<void> _googleSignIn() async {
     setState(() => _isGoogleLoading = true);
+    AuthGate.signingIn.value = true;
     try {
       final cred = await _authService.signInWithGoogle();
       if (cred == null) return;
-      if (!mounted) return;
       await DeviceSafetyService().bindDeviceToUser(cred.user!.uid);
-      final hasProfile = await _authService.hasProfile(cred.user!.uid);
-      if (!mounted) return;
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(
-          builder: (_) =>
-              hasProfile ? const MainScreen() : const ProfileSetupScreen(),
-        ),
-      );
+    } on FirebaseAuthException catch (e) {
+      if (mounted) _snack(_friendlyError(e.code));
     } catch (e) {
-      if (!mounted) return;
-      _snack('Google sign-in failed. Please try again.');
+      if (mounted) _snack('Google sign-in failed. Please try again.');
     } finally {
+      AuthGate.signingIn.value = false;
       if (mounted) setState(() => _isGoogleLoading = false);
     }
   }
-
-  bool _hasProfile(Map<String, dynamic>? data) =>
-      data != null &&
-      data['name'] != null &&
-      data['age'] != null &&
-      data['bio'] != null;
 
   String _friendlyError(String code) {
     switch (code) {
