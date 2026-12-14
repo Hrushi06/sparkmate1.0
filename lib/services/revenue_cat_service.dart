@@ -10,18 +10,21 @@ import 'package:flutter/foundation.dart';
 /// in-app subscriptions and purchases in SparkMate.
 class RevenueCatService {
   // ── API Keys ───────────────────────────────────────────────────────────
-  // TODO: Replace these with your actual RevenueCat API keys from
-  //       https://app.revenuecat.com → Project → API Keys.
-  static const String _appleApiKey = 'YOUR_REVENUECAT_APPLE_API_KEY';
-  static const String _googleApiKey = 'YOUR_REVENUECAT_GOOGLE_API_KEY';
+  // Public SDK keys from https://app.revenuecat.com → Project → API Keys.
+  // Passed at build time so they never sit in git:
+  //   flutter build appbundle --dart-define=REVENUECAT_GOOGLE_KEY=goog_xxx
+  static const String _appleApiKey =
+      String.fromEnvironment('REVENUECAT_APPLE_KEY');
+  static const String _googleApiKey =
+      String.fromEnvironment('REVENUECAT_GOOGLE_KEY');
 
   /// The RevenueCat entitlement identifier configured in the dashboard.
   static const String _premiumEntitlementId = 'premium';
 
   // ── Mock Mode Check ───────────────────────────────────────────────────
+  /// True when no key was supplied for this platform: purchases are off.
   static bool get isMockMode =>
-      _googleApiKey == 'YOUR_REVENUECAT_GOOGLE_API_KEY' ||
-      _appleApiKey == 'YOUR_REVENUECAT_APPLE_API_KEY';
+      (Platform.isIOS ? _appleApiKey : _googleApiKey).isEmpty;
 
   // ── 1. Initialization ─────────────────────────────────────────────────
 

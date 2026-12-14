@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:sparkmate/config/launch_flags.dart';
 import 'package:sparkmate/services/age_service.dart';
 import 'package:sparkmate/data/profile_options.dart';
 import 'package:sparkmate/services/photo_upload_service.dart';
@@ -266,6 +267,14 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
     }
   }
 
+  /// TESTING ONLY (LaunchFlags.allowSkipPhotos): finish signup with just the
+  /// photos that passed the face check, or none at all.
+  void _skipPhotos() {
+    FocusScope.of(context).unfocus();
+    setState(() => photos = photos.where((p) => p.hasFace).toList());
+    saveProfile();
+  }
+
   void prevStep() {
     FocusScope.of(context).unfocus();
     if (currentStep > 0) setState(() => currentStep--);
@@ -426,6 +435,16 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                     ),
             ),
           ),
+          // TESTING ONLY: remove before the Play Store release
+          // (set LaunchFlags.allowSkipPhotos to false).
+          if (LaunchFlags.allowSkipPhotos && _step == SetupStep.photos && !enabled && !isLoading)
+            TextButton(
+              onPressed: _skipPhotos,
+              style: TextButton.styleFrom(foregroundColor: AppColors.textSecondary(context)),
+              child: Text("Skip for now",
+                  style: AppType.sans(context, size: 14.5, weight: FontWeight.w600,
+                      color: AppColors.textSecondary(context))),
+            ),
         ],
       ),
     );

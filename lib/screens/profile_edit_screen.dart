@@ -569,10 +569,10 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
                 );
                 loadProfile();
               },
-              child: const Text(
+              child: Text(
                 'Manage Photos →',
                 style: TextStyle(
-                    color: AppColors.primary,
+                    color: AppColors.themePrimary(context),
                     fontWeight: FontWeight.w600,
                     fontSize: 13),
               ),
@@ -592,19 +592,19 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
             child: Container(
               height: 90,
               decoration: BoxDecoration(
-                color: AppColors.primaryLight,
+                color: AppColors.themePrimaryLight(context),
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.primary.withValues(alpha: 0.4)),
+                border: Border.all(color: AppColors.themePrimary(context).withValues(alpha: 0.4)),
               ),
-              child: const Center(
+              child: Center(
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(Icons.add_a_photo_outlined, color: AppColors.primary, size: 28),
-                    SizedBox(height: 6),
+                    Icon(Icons.add_a_photo_outlined, color: AppColors.themePrimary(context), size: 28),
+                    const SizedBox(height: 6),
                     Text('Add photos to get more matches!',
                         style: TextStyle(
-                            color: AppColors.primary,
+                            color: AppColors.themePrimary(context),
                             fontWeight: FontWeight.w600,
                             fontSize: 12)),
                   ],
@@ -632,11 +632,11 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
                       width: 70,
                       margin: const EdgeInsets.only(left: 8),
                       decoration: BoxDecoration(
-                        color: AppColors.primaryLight,
+                        color: AppColors.themePrimaryLight(context),
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: AppColors.primary.withValues(alpha: 0.4)),
+                        border: Border.all(color: AppColors.themePrimary(context).withValues(alpha: 0.4)),
                       ),
-                      child: const Icon(Icons.add, color: AppColors.primary, size: 26),
+                      child: Icon(Icons.add, color: AppColors.themePrimary(context), size: 26),
                     ),
                   );
                 }
@@ -676,10 +676,10 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.primary, width: 2),
+          borderSide: BorderSide(color: AppColors.themePrimary(context), width: 2),
         ),
         suffixIcon: IconButton(
-          icon: const Icon(Icons.my_location, color: AppColors.primary),
+          icon: Icon(Icons.my_location, color: AppColors.themePrimary(context)),
           onPressed: () async {
             setState(() => isLoading = true);
             final pos = await LocationService.getCurrentPosition();
@@ -726,7 +726,7 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
           borderSide:
-              const BorderSide(color: AppColors.primary, width: 2),
+              BorderSide(color: AppColors.themePrimary(context), width: 2),
         ),
       ),
     );
@@ -743,7 +743,7 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
           borderSide:
-              const BorderSide(color: AppColors.primary, width: 2),
+              BorderSide(color: AppColors.themePrimary(context), width: 2),
         ),
       ),
       items: options
@@ -878,7 +878,7 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                     focusedBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
-                      borderSide: const BorderSide(color: AppColors.primary, width: 2),
+                      borderSide: BorderSide(color: AppColors.themePrimary(context), width: 2),
                     ),
                   ),
                 ),

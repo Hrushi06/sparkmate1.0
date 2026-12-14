@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Status-bar / notification small icon: a white silhouette of the Cupid
+  logo (heart with the spark cut out, arrow through it). Android draws small
+  icons from the alpha channel only, so this must stay single-colour.
+  Source shapes: assets/branding/cupid_adaptive_fg.svg (heart path already
+  transformed into this 100x100 space).
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="100"
+    android:viewportHeight="100">
+    <group
+        android:pivotX="50"
+        android:pivotY="50"
+        android:scaleX="1.05"
+        android:scaleY="1.05">
+        <!-- Arrow shaft: only the parts outside the heart, so it never
+             crosses the spark cut-out. -->
+        <path
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="6"
+            android:strokeLineCap="round"
+            android:pathData="M21,77 L40,60 M66,36.6 L79,25" />
+        <!-- Fletching -->
+        <path
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="5"
+            android:strokeLineCap="round"
+            android:pathData="M21,77 H13 M21,77 V85 M27,71.6 H19 M27,71.6 V79.6" />
+        <!-- Arrowhead -->
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M88,16.5 L83.4,29 L74.6,19.4 Z" />
+        <!-- Heart with the spark punched out -->
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M52,75.78 C29.04,61.02 24.12,46.26 29.04,37.24 C33.96,28.22 47.08,28.22 52,38.06 C56.92,28.22 70.04,28.22 74.96,37.24 C79.88,46.26 74.96,61.02 52,75.78 Z M52,41 Q52.99,49.01 61,50 Q52.99,50.99 52,59 Q51.01,50.99 43,50 Q51.01,49.01 52,41 Z" />
+    </group>
+</vector>

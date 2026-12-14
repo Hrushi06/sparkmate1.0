@@ -80,6 +80,10 @@ class _PulseScreenState extends State<PulseScreen> {
   Future<void> _submit(PulseFeed feed) async {
     final pick = _pick;
     if (pick == null || _submitting) return;
+    if (!_takeValid(_takeController.text)) {
+      _toast('Add a short take to share why you picked that side.');
+      return;
+    }
     setState(() => _submitting = true);
     try {
       await PulseService.submit(feed.prompt.id, pick, _takeController.text);
@@ -249,25 +253,41 @@ class _PulseScreenState extends State<PulseScreen> {
         children: [
           Row(
             children: [
-              Icon(Icons.bolt_rounded, size: 18, color: AppColors.textPrimary(context)),
-              const SizedBox(width: 4),
-              Text('DAILY PULSE', style: AppType.eyebrow(context, color: AppColors.textPrimary(context))),
+              Container(
+                padding: const EdgeInsets.fromLTRB(8, 5, 10, 5),
+                decoration: BoxDecoration(
+                  color: AppColors.cta(context),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.bolt_rounded, size: 14, color: AppColors.onCta(context)),
+                    const SizedBox(width: 3),
+                    Text('DAILY PULSE', style: AppType.eyebrow(context, color: AppColors.onCta(context))),
+                  ],
+                ),
+              ),
               const Spacer(),
               _Countdown(until: feed.prompt.expiresAt, onDone: _refresh),
             ],
           ),
-          const SizedBox(height: 18),
-          Text(feed.prompt.question, style: AppType.serif(context, size: 34, height: 1.1)),
-          const SizedBox(height: 8),
-          Text(
-            '${feed.prompt.optionA.text}  vs  ${feed.prompt.optionB.text}',
-            style: AppType.sans(context, size: 14, color: AppColors.textSecondary(context)),
-          ),
+          const SizedBox(height: 22),
+          Text(feed.prompt.question, style: AppType.serif(context, size: 36, height: 1.08))
+              .animate(key: ValueKey(feed.prompt.id))
+              .fadeIn(duration: 400.ms)
+              .slideY(begin: 0.15, end: 0, curve: Curves.easeOutCubic),
           if (answered > 0) ...[
-            const SizedBox(height: 10),
-            Text(
-              '$answered ${answered == 1 ? 'person has' : 'people have'} answered today',
-              style: AppType.sans(context, size: 12.5, color: AppColors.textTertiary(context)),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                const _LiveDot(),
+                const SizedBox(width: 8),
+                Text(
+                  '$answered ${answered == 1 ? 'person has' : 'people have'} answered tonight',
+                  style: AppType.sans(context, size: 12.5, color: AppColors.textSecondary(context)),
+                ),
+              ],
             ),
           ],
         ],
@@ -277,76 +297,56 @@ class _PulseScreenState extends State<PulseScreen> {
 
   // ── Before answering ───────────────────────────────────────────────────
 
+  bool _takeValid(String text) => text.trim().characters.length >= PulseService.takeMinLength;
+
   Widget _composer(PulseFeed feed) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(child: _sideButton('A', feed.prompt.optionA)),
-              const SizedBox(width: 12),
-              Expanded(child: _sideButton('B', feed.prompt.optionB)),
-            ],
+          Text(_pick == null ? 'PICK A SIDE' : 'NICE PICK', style: AppType.eyebrow(context)),
+          const SizedBox(height: 10),
+          SizedBox(
+            height: 148,
+            child: Stack(
+              clipBehavior: Clip.none,
+              alignment: Alignment.center,
+              children: [
+                Row(
+                  children: [
+                    Expanded(child: _sideButton('A', feed.prompt.optionA)),
+                    const SizedBox(width: 10),
+                    Expanded(child: _sideButton('B', feed.prompt.optionB)),
+                  ],
+                ),
+                IgnorePointer(
+                  child: Container(
+                    width: 34,
+                    height: 34,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: AppColors.background(context),
+                      shape: BoxShape.circle,
+                      border: Border.all(color: AppColors.divider(context)),
+                    ),
+                    child: Text('or',
+                        style: AppType.serif(context, size: 14, italic: true, color: AppColors.textSecondary(context))),
+                  ),
+                ),
+              ],
+            ),
           ),
           AnimatedSize(
-            duration: const Duration(milliseconds: 220),
-            curve: Curves.easeOut,
+            duration: const Duration(milliseconds: 260),
+            curve: Curves.easeOutCubic,
             child: _pick == null
                 ? const SizedBox(width: double.infinity)
                 : Padding(
-                    padding: const EdgeInsets.only(top: 16),
-                    child: Column(
-                      children: [
-                        TextField(
-                          controller: _takeController,
-                          maxLength: PulseService.takeMaxLength,
-                          maxLines: 2,
-                          minLines: 1,
-                          textCapitalization: TextCapitalization.sentences,
-                          textInputAction: TextInputAction.done,
-                          onSubmitted: (_) => _submit(feed),
-                          style: AppType.sans(context, size: 15),
-                          decoration: InputDecoration(
-                            hintText: 'Add a short take (optional)',
-                            filled: true,
-                            fillColor: AppColors.surface(context),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(16),
-                              borderSide: BorderSide(color: AppColors.divider(context)),
-                            ),
-                            enabledBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(16),
-                              borderSide: BorderSide(color: AppColors.divider(context)),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        SizedBox(
-                          width: double.infinity,
-                          height: 54,
-                          child: ElevatedButton(
-                            onPressed: _submitting ? null : () => _submit(feed),
-                            style: ElevatedButton.styleFrom(
-                              elevation: 0,
-                              backgroundColor: AppColors.cta(context),
-                              foregroundColor: AppColors.onCta(context),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
-                            ),
-                            child: _submitting
-                                ? SizedBox(
-                                    width: 22,
-                                    height: 22,
-                                    child: CircularProgressIndicator(
-                                        strokeWidth: 2.4, color: AppColors.onCta(context)),
-                                  )
-                                : Text('Submit & see answers',
-                                    style: AppType.sans(context,
-                                        size: 16, weight: FontWeight.w700, color: AppColors.onCta(context))),
-                          ),
-                        ),
-                      ],
+                    padding: const EdgeInsets.only(top: 20),
+                    child: ValueListenableBuilder<TextEditingValue>(
+                      valueListenable: _takeController,
+                      builder: (context, value, _) => _takeComposer(feed, value.text),
                     ),
                   ),
           ),
@@ -355,8 +355,103 @@ class _PulseScreenState extends State<PulseScreen> {
     );
   }
 
+  /// The required short take and the submit button.
+  Widget _takeComposer(PulseFeed feed, String text) {
+    final length = text.trim().characters.length;
+    final valid = _takeValid(text);
+    OutlineInputBorder border(Color color, [double width = 1]) => OutlineInputBorder(
+          borderRadius: BorderRadius.circular(18),
+          borderSide: BorderSide(color: color, width: width),
+        );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Text('YOUR TAKE', style: AppType.eyebrow(context)),
+            const SizedBox(width: 6),
+            Text('· required', style: AppType.sans(context, size: 11, color: AppColors.textTertiary(context))),
+            const Spacer(),
+            Text('$length/${PulseService.takeMaxLength}',
+                style: AppType.sans(context, size: 11.5, color: AppColors.textTertiary(context))
+                    .copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
+          ],
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          controller: _takeController,
+          maxLength: PulseService.takeMaxLength,
+          maxLines: 3,
+          minLines: 2,
+          autofocus: true,
+          textCapitalization: TextCapitalization.sentences,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (_) {
+            if (valid) _submit(feed);
+          },
+          style: AppType.serif(context, size: 18, height: 1.35),
+          decoration: InputDecoration(
+            hintText: 'Defend your pick in one line…',
+            hintStyle: AppType.serif(context, size: 18, italic: true, color: AppColors.textTertiary(context)),
+            counterText: '',
+            filled: true,
+            fillColor: AppColors.surface(context),
+            contentPadding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+            border: border(AppColors.divider(context)),
+            enabledBorder: border(AppColors.divider(context)),
+            focusedBorder: border(AppColors.textPrimary(context), 1.2),
+          ),
+        ),
+        const SizedBox(height: 12),
+        SizedBox(
+          width: double.infinity,
+          height: 54,
+          child: AnimatedOpacity(
+            duration: const Duration(milliseconds: 180),
+            opacity: valid ? 1 : 0.4,
+            child: ElevatedButton(
+              onPressed: _submitting || !valid ? null : () => _submit(feed),
+              style: ElevatedButton.styleFrom(
+                elevation: 0,
+                backgroundColor: AppColors.cta(context),
+                foregroundColor: AppColors.onCta(context),
+                disabledBackgroundColor: AppColors.cta(context),
+                disabledForegroundColor: AppColors.onCta(context),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+              ),
+              child: _submitting
+                  ? SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(strokeWidth: 2.4, color: AppColors.onCta(context)),
+                    )
+                  : Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text('Lock it in',
+                            style: AppType.sans(context,
+                                size: 16, weight: FontWeight.w700, color: AppColors.onCta(context))),
+                        const SizedBox(width: 8),
+                        Icon(Icons.arrow_forward_rounded, size: 18, color: AppColors.onCta(context)),
+                      ],
+                    ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Center(
+          child: Text(
+            valid ? "You'll see everyone's answers next." : 'Write a short take to unlock the answers.',
+            style: AppType.sans(context, size: 12, color: AppColors.textTertiary(context)),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _sideButton(String side, PulseOption option) {
     final selected = _pick == side;
+    final dimmed = _pick != null && !selected;
     return Semantics(
       button: true,
       selected: selected,
@@ -368,34 +463,67 @@ class _PulseScreenState extends State<PulseScreen> {
                 HapticFeedback.selectionClick();
                 setState(() => _pick = side);
               },
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          height: 132,
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: selected ? AppColors.cta(context) : AppColors.surface(context),
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(
-              color: selected ? AppColors.cta(context) : AppColors.divider(context),
-              width: 1.4,
-            ),
-          ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(option.emoji, style: const TextStyle(fontSize: 36)),
-              const SizedBox(height: 10),
-              Text(
-                option.label,
-                textAlign: TextAlign.center,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: AppType.sans(context,
-                    size: 14.5,
-                    weight: FontWeight.w700,
-                    color: selected ? AppColors.onCta(context) : AppColors.textPrimary(context)),
+        child: AnimatedScale(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutBack,
+          scale: dimmed ? 0.96 : 1.0,
+          child: AnimatedOpacity(
+            duration: const Duration(milliseconds: 200),
+            opacity: dimmed ? 0.55 : 1,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOut,
+              height: 148,
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+              decoration: BoxDecoration(
+                color: selected ? AppColors.cta(context) : AppColors.surface(context),
+                borderRadius: BorderRadius.circular(26),
+                border: Border.all(
+                  color: selected ? AppColors.cta(context) : AppColors.divider(context),
+                  width: 1.2,
+                ),
+                boxShadow: selected
+                    ? [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.18),
+                          blurRadius: 18,
+                          offset: const Offset(0, 8),
+                        ),
+                      ]
+                    : const [],
               ),
-            ],
+              child: Column(
+                children: [
+                  Align(
+                    alignment: Alignment.topRight,
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 180),
+                      transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
+                      child: selected
+                          ? Icon(Icons.check_circle_rounded,
+                              key: const ValueKey('on'), size: 18, color: AppColors.onCta(context))
+                          : Icon(Icons.circle_outlined,
+                              key: const ValueKey('off'), size: 18, color: AppColors.divider(context)),
+                    ),
+                  ),
+                  const Spacer(),
+                  Text(option.emoji, style: const TextStyle(fontSize: 34)),
+                  const SizedBox(height: 10),
+                  Text(
+                    option.label,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppType.sans(context,
+                        size: 14,
+                        height: 1.25,
+                        weight: FontWeight.w700,
+                        color: selected ? AppColors.onCta(context) : AppColors.textPrimary(context)),
+                  ),
+                  const Spacer(),
+                ],
+              ),
+            ),
           ),
         ),
       ),
@@ -460,31 +588,42 @@ class _PulseScreenState extends State<PulseScreen> {
 
   Widget _myAnswer(PulseFeed feed) {
     final option = feed.prompt.option(feed.myOption!);
+    final muted = AppColors.onCta(context).withValues(alpha: 0.6);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 10, 20, 4),
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 4),
       child: Container(
         width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
         decoration: BoxDecoration(
-          color: AppColors.surfaceAlt(context).withValues(alpha: 0.6),
-          borderRadius: BorderRadius.circular(16),
+          color: AppColors.cta(context),
+          borderRadius: BorderRadius.circular(22),
         ),
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('YOU', style: AppType.eyebrow(context)),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                feed.myTake.isEmpty ? option.text : '${option.text} · “${feed.myTake}”',
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: AppType.sans(context, size: 13.5, weight: FontWeight.w600),
-              ),
+            Row(
+              children: [
+                Text('YOUR PICK', style: AppType.eyebrow(context, color: muted)),
+                const Spacer(),
+                Icon(Icons.lock_rounded, size: 13, color: muted),
+                const SizedBox(width: 4),
+                Text('Locked in', style: AppType.sans(context, size: 11.5, color: muted)),
+              ],
             ),
+            const SizedBox(height: 10),
+            Text(option.text,
+                style: AppType.sans(context, size: 15, weight: FontWeight.w700, color: AppColors.onCta(context))),
+            if (feed.myTake.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text('“${feed.myTake}”',
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppType.serif(context, size: 18, italic: true, height: 1.3, color: AppColors.onCta(context))),
+            ],
           ],
         ),
       ),
-    );
+    ).animate().fadeIn(duration: 300.ms).scaleXY(begin: 0.97, end: 1, curve: Curves.easeOutCubic);
   }
 
   Widget _filterBar(PulseFeed feed) {
@@ -797,6 +936,37 @@ class _CountdownState extends State<_Countdown> {
               style: AppType.sans(context,
                   size: 12, weight: FontWeight.w600, color: AppColors.textSecondary(context))
                   .copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
+        ],
+      ),
+    );
+  }
+}
+
+/// A small, softly pulsing dot for live counts.
+class _LiveDot extends StatelessWidget {
+  const _LiveDot();
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 10,
+      height: 10,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Container(
+            width: 10,
+            height: 10,
+            decoration: const BoxDecoration(color: AppColors.success, shape: BoxShape.circle),
+          )
+              .animate(onPlay: (c) => c.repeat())
+              .scaleXY(begin: 0.6, end: 1.6, duration: 1400.ms, curve: Curves.easeOut)
+              .fadeOut(duration: 1400.ms),
+          Container(
+            width: 6,
+            height: 6,
+            decoration: const BoxDecoration(color: AppColors.success, shape: BoxShape.circle),
+          ),
         ],
       ),
     );

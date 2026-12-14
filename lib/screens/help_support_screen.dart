@@ -181,7 +181,7 @@ const _sections = <_Section>[
     ("6. Join the Daily Pulse",
         "Every evening a new either/or question goes live on the Pulse tab. Answer it to see how others answered and connect over your takes."),
     ("7. Get verified",
-        "Take a quick selfie from Profile → Verification. Verified profiles get a badge, which helps others trust you."),
+        "Take a quick selfie with a peace sign ✌️ from Profile → Verification. It is checked automatically, and verified profiles get a badge, which helps others trust you."),
   ]),
   _Section(Icons.explore_outlined, "Using SparkMate", "Discover, Pulse, Likes, Chats and your profile", [
     ("How many swipes do I get?",
@@ -219,7 +219,7 @@ const _sections = <_Section>[
     ("How do I report or block someone?",
         "Open their profile or your chat with them, tap the menu, and choose Report or Block. Blocking removes them from your matches and they won't see you again. Reports are confidential."),
     ("What does verification mean?",
-        "A verified badge means the person took a selfie that our team checked against their photos. It's a good sign, but still take the usual care when meeting someone new."),
+        "A verified badge means the person took a live selfie with a peace sign that passed our automatic check. It's a good sign, but still take the usual care when meeting someone new."),
     ("Tips for meeting in person",
         "Meet in a busy public place, tell a friend where you're going, arrange your own transport and keep your phone charged. Never send money or share financial details with someone you met online."),
     ("Who can see my information?",
@@ -241,7 +241,7 @@ const _sections = <_Section>[
     ("The app is slow or something looks wrong",
         "Pull down to refresh, or close and reopen the app. Make sure you're on the latest version from the store. If it keeps happening, send us a bug report from Feedback."),
     ("I can't sign in",
-        "Use the same sign-in method you used when you joined. If you signed up with email, use \"Forgot password\" on the sign-in screen to reset it."),
+        "Log in with the mobile number you signed up with. Forgot your password? Tap \"Log in with OTP instead\" or \"Forgot password\" on the sign-in screen, and we'll text you a code."),
   ]),
   _Section(Icons.diversity_3_outlined, "Community guidelines", "How we look after each other on SparkMate", [
     ("Be yourself",

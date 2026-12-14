@@ -279,6 +279,33 @@ class _WhoLikedYouScreenState extends State<WhoLikedYouScreen> {
               )
             : _buildNoPhoto(user),
 
+        // What you already did about this like (it stays listed).
+        if (_statusLabel(user["status"]) != null)
+          Positioned(
+            top: 10,
+            right: 10,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+              decoration: BoxDecoration(
+                // Over the photo, so a fixed dark scrim works in both themes.
+                color: Colors.black.withValues(alpha: 0.6),
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(_statusIcon(user["status"]), color: Colors.white, size: 12),
+                  const SizedBox(width: 4),
+                  Text(
+                    _statusLabel(user["status"])!,
+                    style: const TextStyle(
+                        color: Colors.white, fontWeight: FontWeight.w700, fontSize: 11),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
         // Gradient & Text Overlay
         Positioned(
           bottom: 0,
@@ -444,7 +471,8 @@ class _WhoLikedYouScreenState extends State<WhoLikedYouScreen> {
     );
   }
 
-  /// Shows the full profile; the user decides there with Pass or Like.
+  /// Shows the full profile. Pass / Like appear only while the like is
+  /// still unanswered; once you've decided, the profile is view-only.
   Future<void> _openProfile(Map<String, dynamic> preview) async {
     final uid = preview["uid"] as String? ?? "";
     if (uid.isEmpty) return;
@@ -458,8 +486,14 @@ class _WhoLikedYouScreenState extends State<WhoLikedYouScreen> {
     if (!mounted) return;
     final result = await Navigator.push<String>(
       context,
-      MaterialPageRoute(builder: (_) => ProfileDetailScreen(user: user)),
+      MaterialPageRoute(builder: (_) => ProfileDetailScreen(
+        user: user,
+        // Already liked back, passed or matched: just the profile.
+        showActions: _statusLabel(preview["status"]) == null,
+      )),
     );
+    // Ignore a second answer for the same like (e.g. a double tap).
+    if (_statusLabel(_statusOf(uid)) != null) return;
     if (result == "like") {
       await _like(user);
     } else if (result == "nope") {
@@ -467,9 +501,30 @@ class _WhoLikedYouScreenState extends State<WhoLikedYouScreen> {
     }
   }
 
-  void _removeFromList(String uid) {
+  static String? _statusLabel(Object? status) => switch (status) {
+        "matched" => "Matched",
+        "liked" => "You liked back",
+        "passed" => "Passed",
+        _ => null,
+      };
+
+  static IconData _statusIcon(Object? status) => switch (status) {
+        "matched" => Icons.chat_bubble_rounded,
+        "liked" => Icons.favorite_rounded,
+        _ => Icons.close_rounded,
+      };
+
+  Object? _statusOf(String uid) =>
+      likedByUsers.firstWhere((u) => u["uid"] == uid, orElse: () => const <String, dynamic>{})["status"];
+
+  /// Likes stay in this list for good; answering one only updates its badge.
+  void _setStatus(String uid, String status) {
     if (!mounted) return;
-    setState(() => likedByUsers.removeWhere((u) => u["uid"] == uid));
+    setState(() {
+      for (final u in likedByUsers) {
+        if (u["uid"] == uid) u["status"] = status;
+      }
+    });
   }
 
   /// Same path as Discover: write the like; the server sees it's mutual and
@@ -491,11 +546,12 @@ class _WhoLikedYouScreenState extends State<WhoLikedYouScreen> {
           const SnackBar(content: Text("Couldn't send your like. Try again.")));
       return;
     }
-    _removeFromList(uid);
+    _setStatus(uid, "liked");
     final matched = await MatchService()
         .waitForMatch(currentUser.uid, uid, timeout: const Duration(seconds: 10));
     if (!mounted) return;
     if (matched) {
+      _setStatus(uid, "matched");
       Navigator.push(
         context,
         MaterialPageRoute(
@@ -516,7 +572,7 @@ class _WhoLikedYouScreenState extends State<WhoLikedYouScreen> {
   Future<void> _pass(String uid) async {
     try {
       await MatchService().savePass(currentUser.uid, uid);
-      _removeFromList(uid);
+      _setStatus(uid, "passed");
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(

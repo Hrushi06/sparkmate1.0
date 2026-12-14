@@ -8,7 +8,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 /// only for showing the user how many they have left.
 class SwipeLimitService {
   /// Must match FREE_DAILY_SWIPES / PREMIUM_DAILY_SWIPES in functions/index.js.
-  static const int freeSwipeLimit = 30;
+  static const int freeSwipeLimit = 50;
   static const int premiumSwipeLimit = 1000;
 
   /// Must match FREE_DAILY_SUPER_LIKES / PREMIUM_DAILY_SUPER_LIKES.

@@ -66,3 +66,6 @@ lib_backup_*.zip
 
 # Test APKs copied out of build/
 /release/
+
+# Sandbox temp copies
+*.sb-*

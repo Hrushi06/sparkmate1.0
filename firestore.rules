@@ -49,8 +49,9 @@ service cloud.firestore {
       return [
         'isPremium', 'premiumTier', 'premiumExpiresAt', 'premiumSource',
         'lastPaymentId',
-        'isVerified', 'verifiedAt',
-        'isBanned', 'bannedAt',
+        'isVerified', 'verifiedAt', 'verificationReason', 'verificationCheckedAt',
+        'isBanned', 'bannedAt', 'underReview', 'underReviewAt',
+        'moderationStrikes',
         'isBoostActive', 'boostExpiresAt', 'boostActivatedAt', 'boostCredits',
         'deviceIds',
         'pulseActive', 'pinnedPulses'
@@ -110,15 +111,25 @@ service cloud.firestore {
                            + chatId + '%2F.*'));
     }
 
+    // Listen together plays Apple's public 30-second song previews.
+    function isSongPreviewUrl(url) {
+      return url == null
+        || (url is string && url.size() <= 500
+            && url.matches('https://[a-z0-9.-]+[.]apple[.]com/.*'));
+    }
+
     function isMatchedWith(otherUid) {
       return exists(/databases/$(database)/documents/matches/$(me())/users/$(otherUid));
     }
 
     // ── Users ────────────────────────────────────────────────
     match /users/{userId} {
-      // Profiles are public to signed-in users (swipe deck, chat
-      // headers). Keep anything sensitive in /private.
-      allow read: if isAuthenticated();
+      // A profile can be opened by id by any signed-in user (swipe deck,
+      // chat headers). Listing or querying the whole collection is denied:
+      // the deck comes from the getDeck function. Keep anything sensitive
+      // in /private.
+      allow get: if isAuthenticated();
+      allow list: if false;
 
       allow create: if isOwner(userId)
         && !request.resource.data.keys().hasAny(forbiddenUserFields())
@@ -194,7 +205,14 @@ service cloud.firestore {
               ? request.resource.data.keys()
               : changedKeys())
            .hasOnly(['lastMessage', 'lastMessageTime',
-                     'lastMessageSenderId', 'typing_' + me()]);
+                     'lastMessageSenderId', 'typing_' + me(), 'vibe'])
+        // Listen together: the shared song, a small map (or removed).
+        && (!('vibe' in request.resource.data)
+            || (request.resource.data.vibe is map
+                && request.resource.data.vibe.keys().hasOnly([
+                     'title', 'artist', 'artworkUrl', 'previewUrl',
+                     'startedBy', 'playing', 'positionMs', 'startedAt'])
+                && isSongPreviewUrl(request.resource.data.vibe.get('previewUrl', null))));
 
       allow delete: if false;
 
@@ -207,10 +225,14 @@ service cloud.firestore {
           && request.resource.data.senderId == me()
           && request.resource.data.keys().hasOnly([
                'senderId', 'text', 'timestamp', 'seen', 'isRead',
-               'replyTo', 'imageUrl', 'audioUrl', 'durationMs', 'type'])
+               'replyTo', 'imageUrl', 'audioUrl', 'durationMs', 'type',
+               'trackTitle', 'trackArtist', 'artworkUrl', 'previewUrl'])
           && request.resource.data.get('text', '') is string
           && request.resource.data.get('text', '').size() <= 2000
-          && request.resource.data.get('type', 'text') in ['text', 'image', 'voice']
+          && request.resource.data.get('type', 'text') in ['text', 'image', 'voice', 'music']
+          && isSongPreviewUrl(request.resource.data.get('previewUrl', null))
+          && (request.resource.data.get('previewUrl', null) != null)
+               == (request.resource.data.get('type', 'text') == 'music')
           && isChatMediaUrl(chatId, request.resource.data.get('imageUrl', null))
           && isChatMediaUrl(chatId, request.resource.data.get('audioUrl', null))
           && (request.resource.data.get('durationMs', 0) is int
@@ -289,8 +311,16 @@ service cloud.firestore {
     // ── Reports (write-only for users) ───────────────────────
     match /reports/{reportId} {
       allow create: if isAuthenticated()
-        && (request.resource.data.get('reporterId', null) == me()
-            || request.resource.data.get('reportedBy', null) == me());
+        && request.resource.data.reportedBy == me()
+        && request.resource.data.reportedUser is string
+        && request.resource.data.reportedUser != me()
+        && request.resource.data.keys().hasOnly([
+             'reportedBy', 'reportedUser', 'reason', 'details', 'timestamp'])
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() <= 60
+        && request.resource.data.get('details', '') is string
+        && request.resource.data.get('details', '').size() <= 500
+        && request.resource.data.timestamp == request.time;
       allow read, update, delete: if false;
     }
 

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:sparkmate/screens/report_screen.dart';
 import 'package:sparkmate/services/match_service.dart';
 
 class TrustSafetyService {
@@ -87,72 +87,19 @@ class TrustSafetyService {
     }
   }
 
-  static void _showReportDialog(BuildContext context, String targetUserId, String targetUserName) {
-    final reasons = [
-      "Inappropriate Content",
-      "Spam or Scam",
-      "Underage User",
-      "Fake Profile",
-      "Harassment or Hate Speech",
-      "Other"
-    ];
-
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text("Report $targetUserName"),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: ListView.builder(
-            shrinkWrap: true,
-            itemCount: reasons.length,
-            itemBuilder: (context, index) {
-              return ListTile(
-                title: Text(reasons[index]),
-                onTap: () async {
-                  Navigator.pop(ctx);
-                  await _submitReport(context, targetUserId, reasons[index]);
-                },
-              );
-            },
-          ),
+  /// Opens the full report screen, which also blocks the user.
+  static Future<void> _showReportDialog(BuildContext context, String targetUserId, String targetUserName) async {
+    final result = await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ReportScreen(
+          reportedUserId: targetUserId,
+          reportedUserName: targetUserName,
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text("Cancel"),
-          ),
-        ],
       ),
     );
-  }
-
-  static Future<void> _submitReport(BuildContext context, String targetUserId, String reason) async {
-    final currentUserId = FirebaseAuth.instance.currentUser?.uid;
-    if (currentUserId == null) return;
-
-    try {
-      await FirebaseFirestore.instance.collection('reports').add({
-        'reporterId': currentUserId,
-        'reportedUserId': targetUserId,
-        'reason': reason,
-        'timestamp': FieldValue.serverTimestamp(),
-        'status': 'pending',
-      });
-
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("Report submitted. Thank you for keeping SparkMate safe.")),
-        );
-        // Ask if they also want to block
-        _confirmBlock(context, targetUserId, "the user you just reported");
-      }
-    } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text("Error submitting report: $e")),
-        );
-      }
+    if (result == "blocked" && context.mounted) {
+      Navigator.of(context).popUntil((route) => route.isFirst);
     }
   }
 }

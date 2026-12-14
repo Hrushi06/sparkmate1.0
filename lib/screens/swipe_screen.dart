@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:sparkmate/services/backend.dart';
 import 'package:sparkmate/services/match_service.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -121,49 +122,15 @@ class _SwipeScreenState extends State<SwipeScreen> {
       final myLat = (myData?["latitude"] as num?)?.toDouble();
       final myLng = (myData?["longitude"] as num?)?.toDouble();
 
-    final usersSnap =
-        await FirebaseFirestore.instance.collection("users").get();
-        
-    final docs = usersSnap.docs.toList();
-    bool boosted(Map<String, dynamic> d) {
-      final expires = d["boostExpiresAt"];
-      return expires is Timestamp && expires.toDate().isAfter(DateTime.now());
-    }
-    docs.sort((a, b) {
-      final aBoost = boosted(a.data()) ? 1 : 0;
-      final bBoost = boosted(b.data()) ? 1 : 0;
-      return bBoost.compareTo(aBoost);
-    });
-
-    final likedSnap = await FirebaseFirestore.instance
-        .collection("swipes")
-        .doc(currentUser.uid)
-        .collection("liked")
-        .get();
-    final passedSnap = await FirebaseFirestore.instance
-        .collection("swipes")
-        .doc(currentUser.uid)
-        .collection("passed")
-        .get();
-    final superLikedSnap = await FirebaseFirestore.instance
-        .collection("swipes")
-        .doc(currentUser.uid)
-        .collection("superLiked")
-        .get();
-
+    // The server picks who can appear (not seen, not blocked, not banned,
+    // right gender and age) and orders them, boosted and nearest first.
+    final deck = await Backend.call('getDeck');
+    final ids = ((deck['candidates'] as List?) ?? const [])
+        .map((c) => (c as Map)['uid'] as String)
+        .toList();
+    final docs = await Future.wait(ids.map((id) =>
+        FirebaseFirestore.instance.collection("users").doc(id).get()));
     final interactedIds = <String>{};
-    for (var doc in likedSnap.docs) {
-      interactedIds.add(doc.id);
-    }
-    for (var doc in passedSnap.docs) {
-      interactedIds.add(doc.id);
-    }
-    for (var doc in superLikedSnap.docs) {
-      interactedIds.add(doc.id);
-    }
-    // Never show people you've blocked.
-    interactedIds
-        .addAll(await MatchService().getBlockedUserIds(currentUser.uid));
 
     List<_Candidate> items = [];
     List<_Candidate> itemsIgnoringDistance = [];
@@ -173,11 +140,12 @@ class _SwipeScreenState extends State<SwipeScreen> {
       if (interactedIds.contains(doc.id)) continue;
 
       final data = doc.data();
+      if (data == null) continue;
 
       // Ghost Mode Check
       if (data["isGhostMode"] == true) continue;
       // Banned accounts and people who haven't finished signing up.
-      if (data["isBanned"] == true) continue;
+      if (data["isBanned"] == true || data["underReview"] == true) continue;
       if (!AuthGate.hasProfile(data)) continue;
 
       if (interestedIn != "Everyone") {
@@ -273,10 +241,9 @@ class _SwipeScreenState extends State<SwipeScreen> {
     debugPrint("SwipeScreen: Found ${docs.length} total users, ${interactedIds.length} already interacted, ${items.length} eligible profiles");
 
     if (!mounted) return;
-    setState(() {
-      _profiles = items;
-      _swipeHistory.clear();
-    });
+    // Keep the swipe history: a rewind after a refresh puts the card back
+    // on top of the new deck.
+    setState(() => _profiles = items);
 
     } catch (e) {
       debugPrint("Error loading users: $e");
@@ -412,6 +379,57 @@ class _SwipeScreenState extends State<SwipeScreen> {
     if (_swipeHistory.length > RewindService.dailyLimit) _swipeHistory.removeAt(0);
   }
 
+  /// The most recent swipe stored in Firestore (liked, super liked or
+  /// passed), with that person's profile, or null if there is none.
+  Future<({_Candidate candidate, String action})?> _lastSwipeFromServer() async {
+    try {
+      final swipes = FirebaseFirestore.instance.collection("swipes").doc(currentUser.uid);
+      const kinds = ["liked", "superLiked", "passed"];
+      final snaps = await Future.wait(kinds.map((k) => swipes
+          .collection(k)
+          .orderBy("timestamp", descending: true)
+          .limit(1)
+          .get()));
+      String? bestKind;
+      QueryDocumentSnapshot<Map<String, dynamic>>? best;
+      for (var k = 0; k < kinds.length; k++) {
+        if (snaps[k].docs.isEmpty) continue;
+        final doc = snaps[k].docs.first;
+        final t = (doc.data()["timestamp"] as Timestamp?)?.toDate();
+        final bestT = (best?.data()["timestamp"] as Timestamp?)?.toDate();
+        if (best == null || (t != null && (bestT == null || t.isAfter(bestT)))) {
+          best = doc;
+          bestKind = kinds[k];
+        }
+      }
+      if (best == null || bestKind == null) return null;
+      final userDoc =
+          await FirebaseFirestore.instance.collection("users").doc(best.id).get();
+      final data = userDoc.data();
+      if (data == null || data["isBanned"] == true) return null;
+
+      final myLat = (_myData?["latitude"] as num?)?.toDouble();
+      final myLng = (_myData?["longitude"] as num?)?.toDouble();
+      final lat = (data["latitude"] as num?)?.toDouble();
+      final lng = (data["longitude"] as num?)?.toDouble();
+      double? km;
+      if (myLat != null && myLng != null && lat != null && lng != null) {
+        km = LocationService.calculateDistanceInKm(myLat, myLng, lat, lng);
+      }
+      return (
+        candidate: _Candidate(best.id, {
+          ...data,
+          "uid": best.id,
+          if (km != null) "distance_km": km.toStringAsFixed(km < 10 ? 1 : 0),
+        }),
+        action: bestKind,
+      );
+    } catch (e) {
+      debugPrint("Couldn't load last swipe for rewind: $e");
+      return null;
+    }
+  }
+
   /// Premium only: brings back the last swiped profile, up to
   /// [RewindService.dailyLimit] a day.
   Future<void> _rewindSwipe() async {
@@ -442,13 +460,19 @@ class _SwipeScreenState extends State<SwipeScreen> {
       ));
       return;
     }
-    if (_swipeHistory.isEmpty) {
-      messenger.showSnackBar(const SnackBar(content: Text("Nothing to rewind")));
-      return;
-    }
-
     _rewinding = true;
     try {
+      if (_swipeHistory.isEmpty) {
+        // The in-memory list is lost on a refresh, a filter change or an
+        // app restart; fall back to the newest swipe saved on the server.
+        final restored = await _lastSwipeFromServer();
+        if (!mounted) return;
+        if (restored == null) {
+          messenger.showSnackBar(const SnackBar(content: Text("Nothing to rewind")));
+          return;
+        }
+        _swipeHistory.add(restored);
+      }
       final last = _swipeHistory.last;
       final c = last.candidate;
       if (last.action != "passed") {

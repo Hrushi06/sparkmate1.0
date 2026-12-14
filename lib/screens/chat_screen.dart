@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -14,7 +15,14 @@ import 'package:sparkmate/services/chat_service.dart';
 import 'package:sparkmate/services/match_service.dart';
 import 'package:sparkmate/theme/app_colors.dart';
 import 'package:sparkmate/theme/app_type.dart';
+import 'package:sparkmate/services/music_service.dart';
+import 'package:sparkmate/widgets/chat/call_log_tile.dart';
 import 'package:sparkmate/widgets/chat/chat_input_bar.dart';
+import 'package:sparkmate/widgets/chat/image_send_preview.dart';
+import 'package:sparkmate/widgets/chat/listen_together.dart';
+import 'package:sparkmate/widgets/chat/emoji_panel.dart';
+import 'package:sparkmate/widgets/chat/chat_themes.dart';
+import 'package:sparkmate/services/chat_prefs_service.dart';
 import 'package:sparkmate/widgets/chat/voice_message_player.dart';
 
 class ChatScreen extends StatefulWidget {
@@ -36,7 +44,7 @@ class ChatScreen extends StatefulWidget {
   State<ChatScreen> createState() => _ChatScreenState();
 }
 
-class _ChatScreenState extends State<ChatScreen> {
+class _ChatScreenState extends State<ChatScreen> with SingleTickerProviderStateMixin {
   final _controller = TextEditingController();
   final _focus = FocusNode();
   final _myUid = FirebaseAuth.instance.currentUser!.uid;
@@ -46,20 +54,37 @@ class _ChatScreenState extends State<ChatScreen> {
   late final Stream<DocumentSnapshot<Map<String, dynamic>>> _chatDoc = _chat.chatDoc();
   // Separate listener for the pinned Daily Pulse card.
   late final Stream<DocumentSnapshot<Map<String, dynamic>>> _pulseDoc = _chat.chatDoc();
+  // And one for the shared song (Listen together).
+  late final Stream<DocumentSnapshot<Map<String, dynamic>>> _vibeDoc = _chat.chatDoc();
   late final Stream<DocumentSnapshot<Map<String, dynamic>>> _otherUser = FirebaseFirestore
       .instance
       .collection('users')
       .doc(widget.otherUserId)
       .snapshots();
+  // This chat's wallpaper (yours only; the other person never sees it).
+  late final Stream<String?> _themeId = ChatPrefsService.theme(widget.otherUserId);
+  String? _currentThemeId;
 
   bool _isPremium = false;
   int _uploads = 0;
   Map<String, dynamic>? _replyingTo; // {id, text, sender}
   final Set<String> _seenRequested = {};
 
+  // Swipe the conversation left to see when each message was sent.
+  static const _revealMax = 84.0;
+  final _reveal = ValueNotifier<double>(0);
+  late final AnimationController _revealBack = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 220),
+  );
+  double _revealFrom = 0;
+
   @override
   void initState() {
     super.initState();
+    _revealBack.addListener(() {
+      _reveal.value = _revealFrom * (1 - Curves.easeOutCubic.transform(_revealBack.value));
+    });
     ChatScreen.activeChatUserId = widget.otherUserId;
     FirebaseFirestore.instance.collection('users').doc(_myUid).get().then((doc) {
       if (mounted) setState(() => _isPremium = doc.data()?['isPremium'] == true);
@@ -72,6 +97,8 @@ class _ChatScreenState extends State<ChatScreen> {
       ChatScreen.activeChatUserId = null;
     }
     _chat.dispose();
+    _revealBack.dispose();
+    _reveal.dispose();
     _controller.dispose();
     _focus.dispose();
     super.dispose();
@@ -100,9 +127,55 @@ class _ChatScreenState extends State<ChatScreen> {
       maxWidth: 1600,
       maxHeight: 1600,
     );
-    if (picked == null) return;
-    await _upload(() => _chat.sendImage(File(picked.path), replyTo: _takeReply()),
+    if (picked == null || !mounted) return;
+    // Preview first (crop / rotate, caption), like WhatsApp; nothing is
+    // sent unless the user taps Send there.
+    final confirmed =
+        await ImageSendPreview.open(context, File(picked.path), widget.otherUserName);
+    if (confirmed == null || !mounted) return;
+    await _upload(
+        () => _chat.sendImage(confirmed.file, caption: confirmed.caption, replyTo: _takeReply()),
         "Photo couldn't be sent.");
+  }
+
+  // ── Listen together ──────────────────────────────────────────────────
+
+  void _openListenTogether() {
+    FocusScope.of(context).unfocus();
+    ListenTogetherSheet.show(context, chatRef: _chat.chatRef, myUid: _myUid);
+  }
+
+  /// Plays a song from the chat history for both people again.
+  Future<void> _replaySong(Map<String, dynamic> data) async {
+    final track = Track.fromMap({
+      'title': data['trackTitle'],
+      'artist': data['trackArtist'],
+      'artworkUrl': data['artworkUrl'],
+      'previewUrl': data['previewUrl'],
+    });
+    if (track == null) return;
+    try {
+      await MusicService.start(_chat.chatRef, _myUid, track);
+    } catch (_) {
+      _toast("Couldn't play the song.");
+    }
+  }
+
+  Widget _vibeBanner(String otherName) {
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: _vibeDoc,
+      builder: (context, snap) {
+        final vibe = Vibe.fromChat(snap.data?.data());
+        if (vibe == null) return const SizedBox.shrink();
+        return VibeBanner(
+          key: const ValueKey('vibe'),
+          vibe: vibe,
+          chatRef: _chat.chatRef,
+          myUid: _myUid,
+          otherName: otherName,
+        );
+      },
+    );
   }
 
   Future<void> _sendVoice(File file, Duration duration) => _upload(
@@ -209,7 +282,19 @@ class _ChatScreenState extends State<ChatScreen> {
           body: Column(
             children: [
               _pulseBanner(name),
-              Expanded(child: _messageList()),
+              _vibeBanner(name),
+              Expanded(
+                child: StreamBuilder<String?>(
+                  stream: _themeId,
+                  builder: (context, snap) {
+                    _currentThemeId = snap.data;
+                    return ChatWallpaper(
+                      theme: ChatTheme.byId(snap.data),
+                      child: Builder(builder: (context) => _messageList(name, photo)),
+                    );
+                  },
+                ),
+              ),
               if (_replyingTo != null) _replyBanner(),
               ChatInputBar(
                 controller: _controller,
@@ -292,6 +377,11 @@ class _ChatScreenState extends State<ChatScreen> {
       ),
       actions: [
         IconButton(
+          tooltip: 'Listen together',
+          icon: Icon(Icons.headphones_outlined, color: AppColors.textPrimary(context)),
+          onPressed: _openListenTogether,
+        ),
+        IconButton(
           tooltip: 'Voice call',
           icon: Icon(Icons.call_outlined, color: AppColors.textPrimary(context)),
           onPressed: () => _startCall(name, photo),
@@ -301,6 +391,10 @@ class _ChatScreenState extends State<ChatScreen> {
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           onSelected: (value) async {
             if (value == 'profile') _openProfile();
+            if (value == 'theme') {
+              showChatThemePicker(context,
+                  otherUid: widget.otherUserId, otherName: name, currentId: _currentThemeId);
+            }
             if (value == 'unmatch') _confirmUnmatch();
             if (value == 'block') _confirmBlock();
             if (value == 'report') {
@@ -323,6 +417,14 @@ class _ChatScreenState extends State<ChatScreen> {
                 Icon(Icons.person_outline, size: 20),
                 SizedBox(width: 10),
                 Text('View profile'),
+              ]),
+            ),
+            PopupMenuItem(
+              value: 'theme',
+              child: Row(children: [
+                Icon(Icons.wallpaper_rounded, size: 20),
+                SizedBox(width: 10),
+                Text('Chat theme'),
               ]),
             ),
             PopupMenuItem(
@@ -409,7 +511,7 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
-  Widget _messageList() {
+  Widget _messageList(String otherName, String? otherPhoto) {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: _messages,
       builder: (context, snapshot) {
@@ -429,21 +531,12 @@ class _ChatScreenState extends State<ChatScreen> {
         final docs = snapshot.data!.docs; // newest first
         _markSeen(docs);
 
-        if (docs.isEmpty) {
-          return Center(
-            child: Padding(
-              padding: const EdgeInsets.all(32),
-              child: Text(
-                "You matched! Say hello 👋",
-                textAlign: TextAlign.center,
-                style: AppType.serif(context, size: 22, color: AppColors.textSecondary(context)),
-              ),
-            ),
-          );
-        }
+        if (docs.isEmpty) return _emptyChat(context);
 
         // My newest message carries the Sent / Read label.
-        final myLatestIndex = docs.indexWhere((d) => d.data()['senderId'] == _myUid);
+        // (Call logs aren't messages I sent, so they don't count.)
+        final myLatestIndex = docs.indexWhere(
+            (d) => d.data()['senderId'] == _myUid && d.data()['type'] != 'call');
 
         return GestureDetector(
           onTap: () => FocusScope.of(context).unfocus(),
@@ -459,24 +552,55 @@ class _ChatScreenState extends State<ChatScreen> {
               final olderTime = index + 1 < docs.length
                   ? (docs[index + 1].data()['timestamp'] as Timestamp?)?.toDate()
                   : null;
-              final showDay = time != null &&
-                  (index == docs.length - 1 || olderTime == null || !_sameDay(time, olderTime));
+              // Messages sent in a quick run by the same person sit close
+              // together; only the last one of the run gets the bubble tail.
+              final sender = data['senderId'];
+              final newer = index > 0 ? docs[index - 1].data() : null;
+              final older = index + 1 < docs.length ? docs[index + 1].data() : null;
+              final newerTime = (newer?['timestamp'] as Timestamp?)?.toDate();
+              final joinsOlder = older != null && older['senderId'] == sender &&
+                  older['type'] != 'call' && _close(time, olderTime);
+              final joinsNewer = newer != null && newer['senderId'] == sender &&
+                  newer['type'] != 'call' && _close(newerTime, time) &&
+                  !(newerTime != null && time != null && !_sameDay(newerTime, time));
               return Column(
                 key: ValueKey(doc.id),
                 children: [
-                  if (showDay) _dayChip(time),
-                  _MessageBubble(
-                    data: data,
-                    isMe: data['senderId'] == _myUid,
-                    pending: doc.metadata.hasPendingWrites,
-                    myUid: _myUid,
-                    showStatus: index == myLatestIndex,
-                    showReadReceipt: _isPremium,
-                    onLongPress: () => _showMessageOptions(doc.id, data),
-                    onDoubleTap: () => _react(doc.id, data, '❤️'),
-                    onReactionTap: (emoji) => _react(doc.id, data, emoji),
-                    onImageTap: (url) => _openImage(url),
-                  ),
+                  if (data['type'] == 'call')
+                    GestureDetector(
+                      onLongPress: () => _showMessageOptions(doc.id, data),
+                      child: CallLogTile(
+                        data: data,
+                        myUid: _myUid,
+                        onCallBack: () => _startCall(otherName, otherPhoto),
+                      ),
+                    )
+                  else
+                    _SwipeToReply(
+                      onReply: () => _startReply(doc.id, data),
+                      onRevealUpdate: _onRevealDrag,
+                      onRevealEnd: _onRevealEnd,
+                      child: _TimeReveal(
+                        reveal: _reveal,
+                        max: _revealMax,
+                        label: _timeLabel(time),
+                        child: _MessageBubble(
+                        data: data,
+                        isMe: sender == _myUid,
+                        pending: doc.metadata.hasPendingWrites,
+                        myUid: _myUid,
+                        showStatus: index == myLatestIndex,
+                        showReadReceipt: _isPremium,
+                        tail: !joinsNewer,
+                        tightTop: joinsOlder,
+                        onLongPress: () => _showMessageOptions(doc.id, data),
+                        onDoubleTap: () => _react(doc.id, data, '❤️'),
+                        onReactionTap: (emoji) => _react(doc.id, data, emoji),
+                        onImageTap: (url) => _openImage(url),
+                        onMusicTap: () => _replaySong(data),
+                      ),
+                      ),
+                    ),
                 ],
               );
             },
@@ -486,32 +610,111 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
+  void _onRevealDrag(double dx) {
+    _revealBack.stop();
+    _reveal.value = (_reveal.value - dx).clamp(0.0, _revealMax);
+  }
+
+  void _onRevealEnd() {
+    _revealFrom = _reveal.value;
+    if (_revealFrom > 0) _revealBack.forward(from: 0);
+  }
+
+  /// "4:12 PM", with the day on a line above it for older messages.
+  static String _timeLabel(DateTime? t) {
+    if (t == null) return 'Sending…';
+    final h = t.hour % 12 == 0 ? 12 : t.hour % 12;
+    final clock = '$h:${t.minute.toString().padLeft(2, '0')} ${t.hour < 12 ? 'AM' : 'PM'}';
+    final now = DateTime.now();
+    if (_sameDay(t, now)) return clock;
+    if (_sameDay(t, now.subtract(const Duration(days: 1)))) return 'Yesterday\n$clock';
+    if (now.difference(t).inDays < 7) {
+      const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+      return '${days[t.weekday - 1]}\n$clock';
+    }
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return '${t.day} ${months[t.month - 1]}${t.year != now.year ? ' ${t.year}' : ''}\n$clock';
+  }
+
   static bool _sameDay(DateTime a, DateTime b) =>
       a.year == b.year && a.month == b.month && a.day == b.day;
 
-  Widget _dayChip(DateTime t) {
-    final now = DateTime.now();
-    String label;
-    if (_sameDay(t, now)) {
-      label = 'Today';
-    } else if (_sameDay(t, now.subtract(const Duration(days: 1)))) {
-      label = 'Yesterday';
-    } else {
-      const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-      label = '${t.day} ${months[t.month - 1]}${t.year != now.year ? ' ${t.year}' : ''}';
-    }
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-        decoration: BoxDecoration(
-          color: AppColors.surfaceAlt(context),
-          borderRadius: BorderRadius.circular(999),
+  /// Within a couple of minutes of each other (pending messages count).
+  static bool _close(DateTime? newer, DateTime? older) {
+    if (newer == null || older == null) return true;
+    return newer.difference(older).abs() < const Duration(minutes: 2);
+  }
+
+  void _startReply(String msgId, Map<String, dynamic> data) {
+    HapticFeedback.lightImpact();
+    setState(() {
+      _replyingTo = {
+        'id': msgId,
+        'text': ChatService.previewOf(data),
+        'sender': data['senderId'],
+      };
+    });
+    _focus.requestFocus();
+  }
+
+  /// Nothing said yet: a few one-tap openers.
+  Widget _emptyChat(BuildContext context) {
+    const openers = ['Hey! 👋', 'Hi there 😊', 'How was your day? ✨', 'Coffee sometime? ☕'];
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('👋', style: TextStyle(fontSize: 56)),
+            const SizedBox(height: 12),
+            Text(
+              "You matched! Say hello",
+              textAlign: TextAlign.center,
+              style: AppType.serif(context, size: 22, color: AppColors.textPrimary(context)),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Tap one to send it, or write your own.',
+              textAlign: TextAlign.center,
+              style: AppType.sans(context, size: 13.5, color: AppColors.textSecondary(context)),
+            ),
+            const SizedBox(height: 18),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              alignment: WrapAlignment.center,
+              children: [
+                for (final o in openers)
+                  ActionChip(
+                    label: Text(o),
+                    labelStyle: AppType.sans(context, size: 14, color: AppColors.textPrimary(context)),
+                    backgroundColor: AppColors.surface(context),
+                    side: BorderSide(color: AppColors.divider(context)),
+                    onPressed: () => _sendText(o),
+                  ),
+              ],
+            ),
+          ],
         ),
-        child: Text(label,
-            style: AppType.sans(context, size: 12, color: AppColors.textSecondary(context))),
       ),
     );
+  }
+
+  /// Any emoji as a reaction (the sheet only shows six).
+  Future<void> _pickReaction(String msgId, Map<String, dynamic> data) async {
+    final emoji = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: AppColors.surface(context),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      builder: (ctx) => SafeArea(
+        child: EmojiPanel(height: 340, onEmoji: (e) => Navigator.pop(ctx, e)),
+      ),
+    );
+    if (emoji != null) _react(msgId, data, emoji);
   }
 
   Future<void> _react(String msgId, Map<String, dynamic> data, String emoji) async {
@@ -566,24 +769,43 @@ class _ChatScreenState extends State<ChatScreen> {
               padding: const EdgeInsets.fromLTRB(12, 18, 12, 8),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                children: ChatService.reactionEmojis.map((e) {
-                  final selected = mine == e;
-                  return InkWell(
+                children: [
+                  ...ChatService.reactionEmojis.map((e) {
+                    final selected = mine == e;
+                    return InkWell(
+                      borderRadius: BorderRadius.circular(999),
+                      onTap: () {
+                        Navigator.pop(sheetContext);
+                        _react(msgId, data, e);
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: selected ? AppColors.themePrimaryLight(context) : null,
+                        ),
+                        child: Text(e, style: const TextStyle(fontSize: 28)),
+                      ),
+                    );
+                  }),
+                  InkWell(
                     borderRadius: BorderRadius.circular(999),
                     onTap: () {
                       Navigator.pop(sheetContext);
-                      _react(msgId, data, e);
+                      _pickReaction(msgId, data);
                     },
                     child: Container(
-                      padding: const EdgeInsets.all(8),
+                      width: 44,
+                      height: 44,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: selected ? AppColors.themePrimaryLight(context) : null,
+                        color: AppColors.surfaceAlt(context),
                       ),
-                      child: Text(e, style: const TextStyle(fontSize: 28)),
+                      child: Icon(Icons.add_reaction_outlined,
+                          color: AppColors.textSecondary(context), size: 22),
                     ),
-                  );
-                }).toList(),
+                  ),
+                ],
               ),
             ),
             const Divider(),
@@ -592,14 +814,7 @@ class _ChatScreenState extends State<ChatScreen> {
               title: const Text('Reply'),
               onTap: () {
                 Navigator.pop(sheetContext);
-                setState(() {
-                  _replyingTo = {
-                    'id': msgId,
-                    'text': ChatService.previewOf(data),
-                    'sender': data['senderId'],
-                  };
-                });
-                _focus.requestFocus();
+                _startReply(msgId, data);
               },
             ),
             if (text.isNotEmpty)
@@ -760,7 +975,16 @@ class _MessageBubble extends StatelessWidget {
     required this.onDoubleTap,
     required this.onReactionTap,
     required this.onImageTap,
+    this.onMusicTap,
+    this.tail = true,
+    this.tightTop = false,
   });
+
+  /// Last bubble of a run from the same person: gets the pointed corner.
+  final bool tail;
+
+  /// Follows a bubble from the same person: sits closer to it.
+  final bool tightTop;
 
   final Map<String, dynamic> data;
   final bool isMe;
@@ -772,6 +996,7 @@ class _MessageBubble extends StatelessWidget {
   final VoidCallback onDoubleTap;
   final ValueChanged<String> onReactionTap;
   final ValueChanged<String> onImageTap;
+  final VoidCallback? onMusicTap;
 
   @override
   Widget build(BuildContext context) {
@@ -781,17 +1006,20 @@ class _MessageBubble extends StatelessWidget {
     final audioUrl = data['audioUrl'] as String?;
     final replyTo = data['replyTo'] as Map?;
     final reactions = Map<String, dynamic>.from(data['reactions'] as Map? ?? {});
-    final time = (data['timestamp'] as Timestamp?)?.toDate();
     final seen = data['seen'] == true;
 
+    // My bubbles use the accent (black in light mode, light grey in dark
+    // mode), so their text must flip with it.
+    final onAccent = AppColors.onThemePrimary(context);
     final bg = isMe ? AppColors.themePrimary(context) : AppColors.surface(context);
-    final fg = isMe ? Colors.white : AppColors.textPrimary(context);
-    final fgMuted = isMe ? Colors.white.withValues(alpha: 0.75) : AppColors.textTertiary(context);
+    final fg = isMe ? onAccent : AppColors.textPrimary(context);
+    final fgMuted = isMe ? onAccent.withValues(alpha: 0.7) : AppColors.textTertiary(context);
     final isImage = (type == 'image' || type == 'gif') && imageUrl != null;
+    final jumbo = type == 'text' && replyTo == null && isJumboEmoji(text);
 
     Widget content;
     if (isImage) {
-      content = GestureDetector(
+      content = _withCaption(context, text, fg, GestureDetector(
         onTap: () => onImageTap(imageUrl),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(14),
@@ -813,37 +1041,56 @@ class _MessageBubble extends StatelessWidget {
             ),
           ),
         ),
+      ));
+    } else if (type == 'music') {
+      content = MusicMessageCard(
+        data: data,
+        color: fg,
+        mutedColor: fgMuted,
+        onListen: onMusicTap,
       );
     } else if (type == 'voice' && audioUrl != null) {
       content = VoiceMessagePlayer(
         url: audioUrl,
         duration: Duration(milliseconds: (data['durationMs'] as num? ?? 0).toInt()),
         color: fg,
-        trackColor: isMe ? Colors.white.withValues(alpha: 0.3) : AppColors.divider(context),
+        trackColor: isMe ? onAccent.withValues(alpha: 0.3) : AppColors.divider(context),
       );
+    } else if (jumbo) {
+      content = Text(text.trim(), style: const TextStyle(fontSize: 44, height: 1.15));
     } else {
       content = Text(text, style: AppType.sans(context, size: 15.5, color: fg, height: 1.35));
     }
 
-    final timeLabel = time == null
-        ? ''
-        : '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
+    final statusIcon = !isMe
+        ? null
+        : pending
+            ? Icons.schedule_rounded
+            : (showReadReceipt && seen)
+                ? Icons.done_all_rounded
+                : Icons.done_rounded;
+    // Big emoji float on the page, so their ticks use page colours.
+    final metaColor = jumbo ? AppColors.textTertiary(context) : fgMuted;
 
     final bubble = Container(
       constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.75),
       padding: isImage
           ? const EdgeInsets.all(4)
-          : const EdgeInsets.fromLTRB(14, 9, 14, 7),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.only(
-          topLeft: const Radius.circular(18),
-          topRight: const Radius.circular(18),
-          bottomLeft: Radius.circular(isMe ? 18 : 4),
-          bottomRight: Radius.circular(isMe ? 4 : 18),
-        ),
-        border: isMe ? null : Border.all(color: AppColors.divider(context)),
-      ),
+          : jumbo
+              ? const EdgeInsets.fromLTRB(4, 0, 4, 2)
+              : const EdgeInsets.fromLTRB(14, 9, 14, 7),
+      decoration: jumbo
+          ? null
+          : BoxDecoration(
+              color: bg,
+              borderRadius: BorderRadius.only(
+                topLeft: const Radius.circular(18),
+                topRight: const Radius.circular(18),
+                bottomLeft: Radius.circular(isMe || !tail ? 18 : 4),
+                bottomRight: Radius.circular(isMe && tail ? 4 : 18),
+              ),
+              border: isMe ? null : Border.all(color: AppColors.divider(context)),
+            ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -854,10 +1101,10 @@ class _MessageBubble extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
               decoration: BoxDecoration(
                 color: isMe
-                    ? Colors.black.withValues(alpha: 0.12)
+                    ? onAccent.withValues(alpha: 0.12)
                     : AppColors.surfaceAlt(context),
                 borderRadius: BorderRadius.circular(8),
-                border: Border(left: BorderSide(color: isMe ? Colors.white : AppColors.themePrimary(context), width: 3)),
+                border: Border(left: BorderSide(color: isMe ? onAccent : AppColors.themePrimary(context), width: 3)),
               ),
               child: Text(
                 '${replyTo['text'] ?? ''}',
@@ -867,19 +1114,20 @@ class _MessageBubble extends StatelessWidget {
               ),
             ),
           content,
-          Padding(
-            padding: EdgeInsets.only(top: 3, right: isImage ? 6 : 0, bottom: isImage ? 2 : 0),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(timeLabel, style: AppType.sans(context, size: 10.5, color: fgMuted)),
-                if (isMe && pending) ...[
-                  const SizedBox(width: 4),
-                  Icon(Icons.schedule_rounded, size: 12, color: fgMuted),
+          if (statusIcon != null)
+            Padding(
+              padding: EdgeInsets.only(top: 3, right: isImage ? 6 : 0, bottom: isImage ? 2 : 0),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(statusIcon,
+                      size: 14,
+                      color: statusIcon == Icons.done_all_rounded && !jumbo
+                          ? onAccent
+                          : metaColor),
                 ],
-              ],
+              ),
             ),
-          ),
         ],
       ),
     );
@@ -887,7 +1135,8 @@ class _MessageBubble extends StatelessWidget {
     return Align(
       alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
       child: Padding(
-        padding: EdgeInsets.only(top: 3, bottom: 3, left: isMe ? 48 : 0, right: isMe ? 0 : 48),
+        padding: EdgeInsets.only(
+            top: tightTop ? 1 : 5, bottom: 1, left: isMe ? 48 : 0, right: isMe ? 0 : 48),
         child: Column(
           crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
           children: [
@@ -914,6 +1163,25 @@ class _MessageBubble extends StatelessWidget {
               ),
           ],
         ),
+      ),
+    );
+  }
+
+  /// A photo with the caption typed on the send preview under it.
+  static Widget _withCaption(BuildContext context, String caption, Color color, Widget image) {
+    if (caption.trim().isEmpty) return image;
+    return SizedBox(
+      width: 220,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          image,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
+            child: Text(caption, style: AppType.sans(context, size: 15, color: color, height: 1.35)),
+          ),
+        ],
       ),
     );
   }
@@ -949,6 +1217,151 @@ class _MessageBubble extends StatelessWidget {
           );
         }).toList(),
       ),
+    );
+  }
+}
+
+/// Drag a message right to reply to it; drag left to see the times.
+class _SwipeToReply extends StatefulWidget {
+  const _SwipeToReply({
+    required this.child,
+    required this.onReply,
+    required this.onRevealUpdate,
+    required this.onRevealEnd,
+  });
+
+  final Widget child;
+  final VoidCallback onReply;
+  final ValueChanged<double> onRevealUpdate;
+  final VoidCallback onRevealEnd;
+
+  @override
+  State<_SwipeToReply> createState() => _SwipeToReplyState();
+}
+
+class _SwipeToReplyState extends State<_SwipeToReply> with SingleTickerProviderStateMixin {
+  static const _trigger = 60.0;
+  static const _max = 84.0;
+
+  late final AnimationController _back = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 180),
+  )..addListener(() => setState(() => _dx = _from * (1 - _back.value)));
+  double _dx = 0;
+  double _from = 0;
+  bool _armed = false;
+  bool? _replying; // set by the first movement of each drag
+
+  @override
+  void dispose() {
+    _back.dispose();
+    super.dispose();
+  }
+
+  void _finish() {
+    if (_replying == false) {
+      widget.onRevealEnd();
+    } else {
+      if (_armed) widget.onReply();
+      _armed = false;
+      _from = _dx;
+      if (_from > 0) _back.forward(from: 0);
+    }
+    _replying = null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final progress = (_dx / _trigger).clamp(0.0, 1.0);
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onHorizontalDragStart: (_) {
+        _back.stop();
+        _replying = null;
+      },
+      onHorizontalDragUpdate: (d) {
+        _replying ??= d.delta.dx > 0;
+        if (_replying == false) {
+          widget.onRevealUpdate(d.delta.dx);
+          return;
+        }
+        final next = (_dx + d.delta.dx).clamp(0.0, _max);
+        final armed = next >= _trigger;
+        if (armed && !_armed) HapticFeedback.selectionClick();
+        setState(() {
+          _dx = next;
+          _armed = armed;
+        });
+      },
+      onHorizontalDragEnd: (_) => _finish(),
+      onHorizontalDragCancel: _finish,
+      child: Stack(
+        alignment: Alignment.centerLeft,
+        children: [
+          if (_dx > 4)
+            Opacity(
+              opacity: progress,
+              child: Padding(
+                padding: const EdgeInsets.only(left: 6),
+                child: CircleAvatar(
+                  radius: 15,
+                  backgroundColor: AppColors.surfaceAlt(context),
+                  child: Icon(Icons.reply_rounded, size: 18, color: AppColors.textPrimary(context)),
+                ),
+              ),
+            ),
+          Transform.translate(offset: Offset(_dx, 0), child: widget.child),
+        ],
+      ),
+    );
+  }
+}
+
+/// Slides a message left by the shared [reveal] amount and shows when it
+/// was sent in the space that opens on the right.
+class _TimeReveal extends StatelessWidget {
+  const _TimeReveal({
+    required this.reveal,
+    required this.max,
+    required this.label,
+    required this.child,
+  });
+
+  final ValueListenable<double> reveal;
+  final double max;
+  final String label;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<double>(
+      valueListenable: reveal,
+      child: child,
+      builder: (context, value, child) {
+        if (value <= 0) return child!;
+        return Stack(
+          alignment: Alignment.centerRight,
+          children: [
+            Transform.translate(offset: Offset(-value, 0), child: child),
+            Positioned(
+              right: value - max,
+              width: max,
+              top: 0,
+              bottom: 0,
+              child: Opacity(
+                opacity: (value / max).clamp(0.0, 1.0),
+                child: Center(
+                  child: Text(
+                    label,
+                    textAlign: TextAlign.center,
+                    style: AppType.sans(context, size: 11, height: 1.3, color: AppColors.textTertiary(context)),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }

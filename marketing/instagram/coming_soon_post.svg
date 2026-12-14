@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1350" viewBox="0 0 1080 1350">
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FF8F6E"/><stop offset="1" stop-color="#E5426B"/></linearGradient>
+  <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#FFFFFF" stop-opacity=".28"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></radialGradient>
+  <path id="spark" d="M0 -10Q1.1 -1.1 10 0Q1.1 1.1 0 10Q-1.1 1.1 -10 0Q-1.1 -1.1 0 -10Z"/>
+</defs>
+<rect width="1080" height="1350" fill="url(#bg)"/>
+<circle cx="540" cy="430" r="380" fill="url(#glow)"/>
+<g fill="#F5F0E8">
+  <use href="#spark" transform="translate(150 260) scale(2.2)" opacity=".85"/>
+  <use href="#spark" transform="translate(930 200) scale(1.4)" opacity=".7"/>
+  <use href="#spark" transform="translate(880 640) scale(2.6)" opacity=".8"/>
+  <use href="#spark" transform="translate(190 610) scale(1.3)" opacity=".6"/>
+  <use href="#spark" transform="translate(110 1000) scale(1.6)" opacity=".5"/>
+  <use href="#spark" transform="translate(975 1040) scale(1.9)" opacity=".55"/>
+</g>
+<text x="540" y="120" text-anchor="middle" font-family="Avenir Next, Helvetica Neue, Helvetica, sans-serif" font-weight="700" font-size="34" letter-spacing="12" fill="#F5F0E8">SPARKMATE</text>
+<g transform="translate(540 430) scale(4.6) translate(-50 -50)">
+  <g stroke="#F5F0E8" stroke-width="3.2" stroke-linecap="round"><line x1="21" y1="77" x2="80" y2="24"/><path d="M21 77H14M21 77V84M26 72.5H19M26 72.5V79.5" fill="none"/></g>
+  <path d="M86 18.5L82.6 28.2L76 20.8Z" fill="#F5F0E8"/>
+  <path fill="#F5F0E8" transform="translate(52 52) scale(.82) translate(-50 -51)" d="M50 80C22 62 16 44 22 33C28 22 44 22 50 34C56 22 72 22 78 33C84 44 78 62 50 80Z"/>
+  <path fill="#EE4F64" d="M52 41Q52.99 49.01 61 50Q52.99 50.99 52 59Q51.01 50.99 43 50Q51.01 49.01 52 41Z"/>
+</g>
+<text x="540" y="810" text-anchor="middle" font-family="Georgia, Times New Roman, serif" font-style="italic" font-size="138" fill="#FFFFFF">Coming Soon</text>
+<text x="540" y="880" text-anchor="middle" font-family="Avenir Next, Helvetica Neue, Helvetica, sans-serif" font-weight="500" font-size="38" fill="#FFF6EF">Real matches. Real chats. Zero fakes.</text>
+<g font-family="Avenir Next, Helvetica Neue, Helvetica, sans-serif" font-weight="600" font-size="27" fill="#FFFFFF" text-anchor="middle">
+  <rect x="112" y="928" width="268" height="62" rx="31" fill="#FFFFFF" fill-opacity=".16" stroke="#F5F0E8" stroke-opacity=".7" stroke-width="2"/>
+  <text x="246" y="968">Verified profiles</text>
+  <rect x="406" y="928" width="268" height="62" rx="31" fill="#FFFFFF" fill-opacity=".16" stroke="#F5F0E8" stroke-opacity=".7" stroke-width="2"/>
+  <text x="540" y="968">Smart matches</text>
+  <rect x="700" y="928" width="268" height="62" rx="31" fill="#FFFFFF" fill-opacity=".16" stroke="#F5F0E8" stroke-opacity=".7" stroke-width="2"/>
+  <text x="834" y="968">Daily Pulse</text>
+</g>
+<rect x="190" y="1040" width="700" height="96" rx="48" fill="#F5F0E8"/>
+<path d="M262 1066L262 1110L300 1088Z" fill="#E5426B"/>
+<text x="572" y="1101" text-anchor="middle" font-family="Avenir Next, Helvetica Neue, Helvetica, sans-serif" font-weight="700" font-size="34" letter-spacing="1" fill="#D93A62">LAUNCHING ON PLAY STORE</text>
+<text x="540" y="1226" text-anchor="middle" font-family="Georgia, Times New Roman, serif" font-style="italic" font-size="50" fill="#FFFFFF">Stay tuned for more updates</text>
+<text x="540" y="1280" text-anchor="middle" font-family="Avenir Next, Helvetica Neue, Helvetica, sans-serif" font-weight="500" font-size="28" letter-spacing="1" fill="#FFF6EF">Follow &amp; turn on notifications so you don't miss the launch</text>
+</svg>

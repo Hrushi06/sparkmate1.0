@@ -545,6 +545,15 @@ Widget _buildSectionHeader(String title) {
               MaterialPageRoute(builder: (_) => const PrivacyPolicyScreen()),
             ),
           ),
+          const Divider(height: 1),
+          _buildLegalRow(
+            icon: Icons.child_care_outlined,
+            label: "Child Safety Standards",
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const ChildSafetyScreen()),
+            ),
+          ),
         ],
       ),
     );

@@ -1,9 +1,12 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- ─── Storage / Photo permissions ──────────────────────────────── -->
-    <!-- Android 13+ (API 33+): granular media permissions -->
-    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
-    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <!-- Android 13+ uses the system Photo Picker (image_picker), which needs
+         no permission. Play's Photo & Video policy forbids READ_MEDIA_* here. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" tools:node="remove" />
     <!-- Android 9-12: legacy storage read -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
@@ -25,8 +28,18 @@
     <!-- Notifications — FCM -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Voice calls are audio only: drop the camera/screen-share foreground
+         service types that flutter_callkit_incoming and flutter_webrtc add,
+         so the Play foreground-service declaration covers only phoneCall
+         and microphone. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" tools:node="remove" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" tools:node="remove" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" tools:node="remove" />
+    <!-- Added by Razorpay for tap-to-pay; not used. -->
+    <uses-permission android:name="android.permission.NFC" tools:node="remove" />
+
     <application
-        android:label="sparkmate"
+        android:label="SparkMate"
         android:name="${applicationName}"
         android:icon="@mipmap/launcher_icon">
         <activity
@@ -46,6 +59,23 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- Shared profile links: https://sparkmate1.web.app/u/<uid>.
+                 Verified by hosting/.well-known/assetlinks.json. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https" android:host="sparkmate1.web.app" android:pathPrefix="/u/"/>
+            </intent-filter>
+            <!-- sparkmate://u/<uid> from the web page's "Open in SparkMate". -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="sparkmate" android:host="u"/>
+            </intent-filter>
+            <!-- app_links handles links; stop Flutter pushing them as routes. -->
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>
         </activity>
 
         <!-- FCM: Default notification channel -->
@@ -56,7 +86,7 @@
         <!-- FCM: Default notification icon -->
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_icon"
-            android:resource="@mipmap/ic_launcher" />
+            android:resource="@drawable/ic_stat_sparkmate" />
 
         <!-- FCM: Default notification color -->
         <meta-data

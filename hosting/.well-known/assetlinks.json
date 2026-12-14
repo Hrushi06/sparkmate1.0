@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.sparkmate.app",
+      "sha256_cert_fingerprints": [
+        "B4:21:49:A5:CE:90:5A:12:3D:ED:83:42:0F:FC:E6:7D:54:DC:76:D9:21:B8:88:46:A1:86:0D:C8:B2:88:25:12"
+      ]
+    }
+  }
+]

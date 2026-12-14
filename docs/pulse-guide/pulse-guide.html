@@ -1,0 +1,776 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SparkMate · Daily Pulse User Guide</title>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400&family=Inter:wght@400;500;600;700&display=block" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,400,0..1,0&display=block" rel="stylesheet">
+<style>
+  @page { size: A4; margin: 0; }
+  :root {
+    --ink:#111; --paper:#F4F4F4; --surface:#fff; --alt:#E9E9E9; --div:#E2E2E2;
+    --t2:#5E5E5E; --t3:#8C8C8C; --ok:#3F8F5A; --warn:#B7892F; --gold:#D9A441;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #fff; }
+  body { font-family: Inter, -apple-system, Helvetica, sans-serif; color: var(--ink);
+         -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .serif { font-family: Fraunces, Georgia, serif; }
+  .ms { font-family: 'Material Symbols Rounded'; font-weight: normal; font-style: normal;
+        line-height: 1; letter-spacing: normal; text-transform: none; display: inline-block;
+        white-space: nowrap; font-feature-settings: 'liga'; -webkit-font-smoothing: antialiased; }
+  .fill { font-variation-settings: 'FILL' 1; }
+
+  .page { width: 210mm; height: 297mm; padding: 18mm 17mm 16mm; position: relative;
+          page-break-after: always; overflow: hidden; }
+  .page:last-child { page-break-after: auto; }
+  .foot { position: absolute; left: 17mm; right: 17mm; bottom: 9mm; display: flex;
+          justify-content: space-between; font-size: 8.5pt; color: var(--t3);
+          border-top: 1px solid var(--div); padding-top: 3mm; }
+
+  .eyebrow { font-size: 8.5pt; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--t3); }
+  h1 { font-family: Fraunces, Georgia, serif; font-weight: 500; font-size: 30pt; line-height: 1.08; margin: 2mm 0 4mm; }
+  h2 { font-family: Fraunces, Georgia, serif; font-weight: 500; font-size: 15pt; margin: 6mm 0 2.5mm; }
+  p, li { font-size: 10.5pt; line-height: 1.55; color: #2a2a2a; }
+  p + p { margin-top: 2.5mm; }
+  ul, ol { padding-left: 5mm; }
+  li { margin: 1.2mm 0; }
+  b { font-weight: 650; color: var(--ink); }
+  .lede { font-size: 12pt; color: var(--t2); line-height: 1.5; max-width: 150mm; }
+
+  /* step header */
+  .step { display: flex; align-items: center; gap: 4mm; margin-bottom: 3mm; }
+  .stepnum { width: 11mm; height: 11mm; border-radius: 50%; background: var(--ink); color: #fff;
+             display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13pt; flex: none; }
+  .step h1 { margin: 0; font-size: 24pt; }
+
+  .row { display: flex; gap: 9mm; align-items: flex-start; }
+  .col { flex: 1; min-width: 0; }
+
+  /* numbered legend */
+  .legend { list-style: none; padding: 0; }
+  .legend li { display: flex; gap: 3mm; margin: 0 0 3.2mm; }
+  .legend .n { flex: none; width: 6mm; height: 6mm; border-radius: 50%; background: var(--ink); color: #fff;
+               font-size: 8.5pt; font-weight: 700; display: flex; align-items: center; justify-content: center; margin-top: .5mm; }
+
+  .tip { background: var(--paper); border-radius: 4mm; padding: 4mm 5mm; margin-top: 5mm; display: flex; gap: 3mm; }
+  .tip .ms { font-size: 15pt; color: var(--ink); }
+  .tip p { font-size: 9.8pt; }
+  .warn { background: #FBF4E6; }
+  .warn .ms { color: var(--warn); }
+
+  table { width: 100%; border-collapse: collapse; margin-top: 2mm; }
+  th, td { text-align: left; font-size: 9.8pt; padding: 2.4mm 3mm; border-bottom: 1px solid var(--div); vertical-align: top; line-height: 1.45; }
+  th { font-size: 8pt; letter-spacing: .1em; text-transform: uppercase; color: var(--t3); font-weight: 700; }
+
+  /* ───────── phone mockup ───────── */
+  .phone { width: 64mm; height: 132mm; border-radius: 9mm; background: #111; padding: 2mm; flex: none;
+           position: relative; box-shadow: 0 4mm 10mm rgba(0,0,0,.14); }
+  .screen { width: 100%; height: 100%; border-radius: 7.2mm; background: var(--paper); overflow: hidden;
+            position: relative; display: flex; flex-direction: column; font-size: 7pt; }
+  .status { height: 7mm; flex: none; display: flex; justify-content: space-between; align-items: center;
+            padding: 0 5mm; font-size: 6.5pt; font-weight: 600; }
+  .notch { position: absolute; top: 2mm; left: 50%; transform: translateX(-50%); width: 17mm; height: 4.4mm;
+           background: #111; border-radius: 3mm; z-index: 3; }
+  .body { flex: 1; padding: 1.5mm 4mm 0; overflow: hidden; position: relative; }
+  .tabs { height: 12mm; flex: none; background: #fff; border-top: 1px solid var(--div); display: flex;
+          justify-content: space-around; align-items: center; padding-bottom: 1.5mm; }
+  .tab { display: flex; flex-direction: column; align-items: center; gap: .5mm; font-size: 5.3pt; color: var(--t3); position: relative; }
+  .tab .ms { font-size: 11pt; }
+  .tab.on { color: var(--ink); font-weight: 700; }
+  .dot { position: absolute; top: -.3mm; right: -1mm; width: 1.8mm; height: 1.8mm; border-radius: 50%; background: var(--ink); border: .4mm solid #fff; }
+
+  .p-head { display: flex; align-items: center; justify-content: space-between; margin-top: 1mm; }
+  .p-eyebrow { display: flex; align-items: center; gap: .6mm; font-size: 6pt; font-weight: 700; letter-spacing: .12em; }
+  .p-eyebrow .ms { font-size: 8.5pt; }
+  .count { display: flex; align-items: center; gap: .8mm; background: #fff; border: 1px solid var(--div);
+           border-radius: 99px; padding: .9mm 1.8mm; font-size: 5.4pt; font-weight: 600; color: var(--t2); }
+  .count .ms { font-size: 6.5pt; }
+  .q { font-family: Fraunces, Georgia, serif; font-size: 16pt; line-height: 1.1; margin-top: 3.5mm; }
+  .vs { font-size: 6.4pt; color: var(--t2); margin-top: 1.3mm; }
+  .answered { font-size: 5.8pt; color: var(--t3); margin-top: 1.3mm; }
+
+  .sides { display: flex; gap: 2.4mm; margin-top: 3.5mm; }
+  .side { flex: 1; height: 24mm; border-radius: 4.5mm; background: #fff; border: 1px solid var(--div);
+          display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.6mm;
+          font-weight: 700; font-size: 6.6pt; text-align: center; padding: 1.5mm; }
+  .side .e { font-size: 15pt; }
+  .side.sel { background: var(--ink); border-color: var(--ink); color: #fff; }
+  .input { margin-top: 3mm; background: #fff; border: 1px solid var(--div); border-radius: 3mm; padding: 2.4mm 2.8mm;
+           font-size: 6.6pt; color: var(--ink); }
+  .input.ph { color: var(--t3); }
+  .counter { text-align: right; font-size: 5pt; color: var(--t3); margin-top: .6mm; }
+  .cta { margin-top: 1.4mm; background: var(--ink); color: #fff; border-radius: 99px; height: 9.5mm; display: flex;
+         align-items: center; justify-content: center; font-weight: 700; font-size: 7pt; }
+
+  .lock-title { font-weight: 600; font-size: 7.4pt; margin-top: 4.5mm; }
+  .lock-sub { font-size: 6pt; color: var(--t2); margin-top: .6mm; }
+  .grid { display: grid; grid-template-columns: repeat(3,1fr); gap: 1.8mm; margin-top: 2.5mm; }
+  .blur { aspect-ratio: .78; border-radius: 3.2mm; position: relative; overflow: hidden; }
+  .blur::before { content:''; position:absolute; inset:-4mm; background: inherit; filter: blur(3mm); }
+  .blur .ms { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 10pt; }
+
+  .you { margin-top: 2.5mm; background: rgba(233,233,233,.7); border-radius: 3mm; padding: 2.2mm 2.6mm; display: flex; gap: 2.2mm; align-items: center; font-size: 6.2pt; font-weight: 600; }
+  .you .lbl { font-size: 5.4pt; letter-spacing: .12em; color: var(--t3); font-weight: 700; }
+  .chips { display: flex; gap: 1.3mm; margin-top: 2.5mm; }
+  .chip { border: 1px solid var(--div); background: #fff; border-radius: 99px; padding: 1mm 2.2mm; font-size: 5.6pt; font-weight: 600; white-space: nowrap; }
+  .chip.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .likesleft { font-size: 5.8pt; color: var(--t3); margin-top: 1.8mm; }
+
+  .card { background: #fff; border-radius: 4mm; padding: 3mm; margin-top: 2.4mm; border: 1px solid #ececec; }
+  .who { display: flex; align-items: center; gap: 2mm; }
+  .av { width: 8mm; height: 8mm; border-radius: 50%; flex: none; display: flex; align-items: center; justify-content: center;
+        color: #fff; font-weight: 700; font-size: 7pt; }
+  .who .nm { font-weight: 700; font-size: 7pt; display: flex; align-items: center; gap: .6mm; }
+  .who .nm .ms { font-size: 7pt; color: var(--t2); }
+  .who .meta { font-size: 5.6pt; color: var(--t3); }
+  .vibe { margin-left: auto; border-radius: 99px; padding: .7mm 1.6mm; font-size: 5.1pt; font-weight: 600; white-space: nowrap; }
+  .vibe.m { color: var(--ok); background: rgba(63,143,90,.12); border: 1px solid rgba(63,143,90,.35); }
+  .vibe.c { color: var(--warn); background: rgba(183,137,47,.12); border: 1px solid rgba(183,137,47,.35); }
+  .opt { font-size: 5.9pt; font-weight: 600; color: var(--t2); margin-top: 2.4mm; }
+  .take { font-family: Fraunces, Georgia, serif; font-size: 9.6pt; line-height: 1.25; margin-top: 1mm; }
+  .reacts { display: flex; gap: 1.3mm; margin-top: 2.4mm; }
+  .react { flex: 1; background: rgba(233,233,233,.7); border-radius: 2.6mm; padding: 1.4mm .5mm; text-align: center; font-size: 5pt; font-weight: 600; }
+  .react .e { font-size: 8pt; display: block; margin-bottom: .4mm; }
+
+  .toast { position: absolute; left: 3mm; right: 3mm; bottom: 15mm; background: #222; color: #fff; border-radius: 2mm;
+           padding: 2.6mm 3mm; font-size: 6.2pt; display: flex; justify-content: space-between; z-index: 4; }
+  .toast b { color: #fff; }
+
+  /* callout bubbles placed on phones */
+  .co { position: absolute; width: 5.4mm; height: 5.4mm; border-radius: 50%; background: var(--gold); color: #111;
+        font-size: 7.5pt; font-weight: 800; display: flex; align-items: center; justify-content: center;
+        box-shadow: 0 0 0 .8mm #fff, 0 1mm 2mm rgba(0,0,0,.25); z-index: 6; }
+  .legend.gold .n { background: var(--gold); color: #111; }
+
+  .caption { text-align: center; font-size: 8.5pt; color: var(--t3); margin-top: 3mm; }
+
+  /* notification */
+  .lock { background: linear-gradient(160deg,#3a3a3a,#0d0d0d); }
+  .lock .status { color: #fff; }
+  .clock { text-align: center; color: #fff; margin-top: 8mm; }
+  .clock .t { font-size: 30pt; font-weight: 300; letter-spacing: -.02em; }
+  .clock .d { font-size: 7pt; opacity: .8; }
+  .notif { background: rgba(255,255,255,.88); border-radius: 3.5mm; padding: 2.6mm 3mm; margin: 0 2mm 2mm; font-size: 6.2pt; line-height: 1.35; }
+  .notif .top { display: flex; align-items: center; gap: 1.4mm; font-size: 5.4pt; color: var(--t2); margin-bottom: .8mm; }
+  .notif .app { width: 3.6mm; height: 3.6mm; border-radius: 1mm; background: #111; display: flex; align-items: center; justify-content: center; }
+  .notif .app .ms { font-size: 6pt; color: #fff; }
+
+  /* photo placeholders */
+  .g1 { background: linear-gradient(140deg,#8b8b8b,#3d3d3d); }
+  .g2 { background: linear-gradient(140deg,#b9a99a,#5c4b40); }
+  .g3 { background: linear-gradient(140deg,#9aa4ad,#3e4750); }
+  .g4 { background: linear-gradient(140deg,#c2b7b1,#6d5f5a); }
+  .g5 { background: linear-gradient(140deg,#a3a3a3,#555); }
+  .g6 { background: linear-gradient(140deg,#b3aa98,#625844); }
+
+  /* cover */
+  .cover { background: #111; color: #fff; padding: 22mm 20mm; }
+  .cover .eyebrow { color: rgba(255,255,255,.55); }
+  .cover h1 { font-size: 46pt; color: #fff; margin-top: 6mm; }
+  .cover .lede { color: rgba(255,255,255,.72); font-size: 13pt; }
+  .bolt { width: 18mm; height: 18mm; border-radius: 5mm; background: #fff; display: flex; align-items: center; justify-content: center; }
+  .bolt .ms { font-size: 34pt; color: #111; }
+  .toc { margin-top: 14mm; border-top: 1px solid rgba(255,255,255,.18); }
+  .toc div { display: flex; justify-content: space-between; padding: 3mm 0; border-bottom: 1px solid rgba(255,255,255,.12); font-size: 10.5pt; color: rgba(255,255,255,.85); }
+  .toc span:last-child { color: rgba(255,255,255,.45); }
+
+  .facts { display: grid; grid-template-columns: repeat(3,1fr); gap: 4mm; margin-top: 6mm; }
+  .fact { background: var(--paper); border-radius: 4mm; padding: 4.5mm; }
+  .fact .big { font-family: Fraunces, Georgia, serif; font-size: 20pt; line-height: 1; }
+  .fact .s { font-size: 8.8pt; color: var(--t2); margin-top: 2mm; line-height: 1.4; }
+
+  .flow { display: flex; align-items: stretch; gap: 0; margin-top: 4mm; }
+  .flow .f { flex: 1; background: var(--paper); border-radius: 3mm; padding: 3.5mm 3mm; text-align: center; font-size: 8.6pt; line-height: 1.35; }
+  .flow .f .ms { font-size: 15pt; display: block; margin-bottom: 1.5mm; }
+  .flow .arr { display: flex; align-items: center; color: var(--t3); padding: 0 1.2mm; font-size: 12pt; }
+
+  /* match popup */
+  .matchscr { background: linear-gradient(170deg,#262626,#0b0b0b); color: #fff; align-items: center; }
+  .matchscr .status { color: #fff; width: 100%; }
+  .its { font-family: Fraunces, Georgia, serif; font-style: italic; font-size: 20pt; margin-top: 14mm; text-align: center; }
+  .pair { display: flex; margin-top: 7mm; }
+  .pair .av { width: 20mm; height: 20mm; border: 1mm solid #111; font-size: 13pt; }
+  .pair .av + .av { margin-left: -5mm; }
+  .wbtn { width: 46mm; height: 9mm; border-radius: 99px; display: flex; align-items: center; justify-content: center; font-size: 7pt; font-weight: 700; margin-top: 3mm; }
+
+  .banner { background: #fff; border-bottom: 1px solid var(--div); padding: 2.6mm 3.5mm; margin: 0 -4mm; }
+  .banner .t { display: flex; align-items: center; gap: 1mm; font-size: 5.4pt; letter-spacing: .12em; font-weight: 700; color: var(--t3); }
+  .banner .t .ms { font-size: 7pt; }
+  .banner .qq { font-family: Fraunces, Georgia, serif; font-size: 9pt; margin-top: 1.2mm; }
+  .banner .r { display: flex; gap: 2mm; margin-top: 1.8mm; font-size: 6pt; }
+  .banner .r .w { width: 11mm; font-weight: 700; color: var(--t3); flex: none; }
+  .banner .r i { font-family: Fraunces, Georgia, serif; display: block; font-size: 7.4pt; margin-top: .4mm; }
+  .bubble { max-width: 70%; padding: 2mm 2.8mm; border-radius: 3.5mm; font-size: 6.4pt; margin-top: 2.2mm; line-height: 1.35; }
+  .bubble.them { background: #fff; }
+  .bubble.me { background: #111; color: #fff; margin-left: auto; }
+
+  .quote { background: var(--paper); border: 1px solid var(--div); border-radius: 3.6mm; padding: 2.8mm; margin-top: 2mm; }
+  .quote .qh { display: flex; align-items: center; gap: .6mm; font-size: 5.8pt; font-weight: 600; color: var(--t2); }
+  .quote .qh .ms { font-size: 7pt; color: var(--t3); }
+  .quote .qo { font-weight: 700; font-size: 6.6pt; margin-top: 1.4mm; }
+  .quote .qt { font-family: Fraunces, Georgia, serif; font-style: italic; font-size: 8.6pt; margin-top: .8mm; line-height: 1.3; }
+
+  .likecard { border-radius: 4mm; height: 52mm; position: relative; overflow: hidden; margin-top: 2.5mm; }
+  .likecard .inner { position: absolute; left: 0; right: 0; bottom: 0; padding: 3mm; color: #fff;
+                     background: linear-gradient(transparent, rgba(0,0,0,.7)); }
+  .pill { display: inline-block; background: rgba(255,255,255,.2); border-radius: 99px; padding: .8mm 1.8mm; font-size: 5.4pt; font-weight: 700; }
+
+  .discover { height: 76mm; border-radius: 5mm; position: relative; overflow: hidden; margin-top: 2mm; }
+  .discover .inner { position: absolute; left: 0; right: 0; bottom: 0; padding: 4mm; color: #fff; background: linear-gradient(transparent, rgba(0,0,0,.75)); }
+  .discover .nm { font-family: Fraunces, Georgia, serif; font-size: 15pt; }
+  .tag { white-space: nowrap; display: inline-flex; align-items: center; gap: .8mm; background: rgba(255,255,255,.18); border: 1px solid rgba(255,255,255,.3); border-radius: 99px; padding: .9mm 1.6mm; font-size: 4.9pt; font-weight: 600; margin-top: 1.6mm; }
+  .tag .ms { font-size: 7pt; }
+
+  table.tight td, table.tight th { padding: 1.7mm 3mm; font-size: 9.4pt; }
+  .faq h3 { font-size: 10.5pt; font-weight: 700; margin-top: 4.2mm; }
+  .faq p { margin-top: 1mm; font-size: 9.8pt; }
+  .two { columns: 2; column-gap: 9mm; }
+  .two .q1 { break-inside: avoid; }
+</style>
+</head>
+<body>
+
+<!-- ═════════════ COVER ═════════════ -->
+<section class="page cover">
+  <div class="bolt"><span class="ms fill">bolt</span></div>
+  <p class="eyebrow" style="margin-top:14mm">SparkMate · User Guide</p>
+  <h1>The Daily Pulse</h1>
+  <p class="lede">One question. Two sides. Every evening at 7:30 PM. Pick yours, say why in a line, and meet the people who answered the same way — or the opposite.</p>
+
+  <div class="toc">
+    <div><span>What is the Daily Pulse?</span><span>2</span></div>
+    <div><span>Step 1 · Open today's Pulse</span><span>3</span></div>
+    <div><span>Step 2 · Pick your side and add a take</span><span>4</span></div>
+    <div><span>Step 3 · See everyone's answers</span><span>5</span></div>
+    <div><span>Step 4 · React with a Pulse Like</span><span>6</span></div>
+    <div><span>Step 5 · Match and start chatting</span><span>7</span></div>
+    <div><span>Step 6 · Pin your best answers to your profile</span><span>8</span></div>
+    <div><span>Pulse around the app · Rules and limits</span><span>9</span></div>
+    <div><span>Tips and FAQ</span><span>10</span></div>
+  </div>
+  <p style="position:absolute;bottom:16mm;left:20mm;right:20mm;font-size:8.5pt;color:rgba(255,255,255,.45);line-height:1.5">
+    Screens in this guide are illustrations of the SparkMate app. Names, photos and answers are examples.
+  </p>
+</section>
+
+<!-- ═════════════ 2. WHAT IS IT ═════════════ -->
+<section class="page">
+  <p class="eyebrow">Overview</p>
+  <h1>What is the Daily Pulse?</h1>
+  <p class="lede">A small daily ritual that lets your personality do the talking before a photo or a bio does.</p>
+
+  <h2>In one paragraph</h2>
+  <p>Every evening at <b>7:30 PM (India time)</b> a new, playful either/or question goes live on the <b>Pulse</b> tab — things like <i>“Ideal Sunday? 😴 Sleep till noon or 🚗 6 AM road trip.”</i> You pick a side and, if you like, add a short take of up to 120 characters. Once you've answered, the feed unlocks: you see what people near you picked and what they said, each marked <b style="color:var(--ok)">🟢 Matched Vibes</b> (same side as you) or <b style="color:var(--warn)">🟠 Clashed</b> (the other side). Like a take you love — or one you want to argue with — and it counts as a Like. If they like you back, you match, and the chat opens with both your answers pinned at the top as an instant icebreaker.</p>
+
+  <div class="facts">
+    <div class="fact"><div class="big">7:30 PM</div><div class="s">A new question drops every evening, India time. You get a push notification.</div></div>
+    <div class="fact"><div class="big">24 hours</div><div class="s">Each Pulse stays live until 7:30 PM the next day. A countdown shows the time left.</div></div>
+    <div class="fact"><div class="big">1 answer</div><div class="s">One answer per Pulse. It's final, so pick the side you'd defend on a first date.</div></div>
+    <div class="fact"><div class="big">120</div><div class="s">Characters for your optional take. Short, honest and funny works best.</div></div>
+    <div class="fact"><div class="big">5 / 20</div><div class="s">Pulse Likes per day: 5 on the free plan, 20 with Premium.</div></div>
+    <div class="fact"><div class="big">3</div><div class="s">Past answers you can pin to your profile as “Pinned Pulses”.</div></div>
+  </div>
+
+  <h2>How it flows</h2>
+  <div class="flow">
+    <div class="f"><span class="ms">notifications</span>Question drops at 7:30 PM</div><div class="arr">→</div>
+    <div class="f"><span class="ms">touch_app</span>Pick a side + add a take</div><div class="arr">→</div>
+    <div class="f"><span class="ms">lock_open</span>Feed unlocks</div><div class="arr">→</div>
+    <div class="f"><span class="ms">bolt</span>Send Pulse Likes</div><div class="arr">→</div>
+    <div class="f"><span class="ms">forum</span>Match &amp; chat</div>
+  </div>
+
+  <h2>The one rule: give to get</h2>
+  <p>You can't read anyone's answer until you've answered yourself. Before that you only see how many people answered and a few blurred photos. This keeps it fair — everyone answers honestly, without copying the crowd.</p>
+
+  <div class="foot"><span>SparkMate · Daily Pulse guide</span><span>2</span></div>
+</section>
+
+<!-- ═════════════ 3. STEP 1 OPEN ═════════════ -->
+<section class="page">
+  <div class="step"><div class="stepnum">1</div><h1>Open today's Pulse</h1></div>
+  <p class="lede">There are two ways in: tap the evening notification, or open the <b>Pulse</b> tab (the ⚡ icon, second from the left in the bottom bar).</p>
+
+  <div class="row" style="margin-top:8mm;justify-content:center;gap:14mm">
+    <div>
+      <div class="phone"><div class="notch"></div>
+        <div class="screen lock">
+          <div class="status"><span>7:30</span><span>●●● ▮</span></div>
+          <div class="clock"><div class="d">Friday, 28 November</div><div class="t">7:30</div></div>
+          <div style="flex:1"></div>
+          <div class="notif" style="position:relative">
+            <span class="co" style="left:-3mm;top:-3mm">1</span>
+            <div class="top"><span class="app"><span class="ms fill">bolt</span></span>SPARKMATE · now</div>
+            <b>Today's Pulse is live ⚡</b><br>Ideal Sunday? 😴 Sleep till noon or 🚗 6 AM road trip?
+          </div>
+          <div style="height:10mm"></div>
+        </div>
+      </div>
+      <p class="caption">The 7:30 PM notification</p>
+    </div>
+    <div>
+      <div class="phone"><div class="notch"></div>
+        <div class="screen">
+          <div class="status"><span>7:31</span><span>●●● ▮</span></div>
+          <div class="body">
+            <div class="p-head">
+              <span class="p-eyebrow"><span class="ms fill">bolt</span>DAILY PULSE</span>
+              <span class="count" style="position:relative"><span class="co" style="left:-6.5mm;top:.2mm">2</span><span class="ms">timer</span>Ends in 23h 59m 12s</span>
+            </div>
+            <div class="q" style="position:relative">Ideal Sunday?<span class="co" style="right:0;top:0">3</span></div>
+            <div class="vs">😴 Sleep till noon &nbsp;vs&nbsp; 🚗 6 AM road trip</div>
+            <div class="answered">142 people have answered today</div>
+            <div class="sides">
+              <div class="side"><span class="e">😴</span>Sleep till noon</div>
+              <div class="side"><span class="e">🚗</span>6 AM road trip</div>
+            </div>
+            <div class="lock-title">38 people near you answered today</div>
+            <div class="lock-sub">Answer to unlock their takes and send Pulse Likes.</div>
+            <div class="grid">
+              <div class="blur g1"><span class="ms fill">lock</span></div>
+              <div class="blur g2"><span class="ms fill">lock</span></div>
+              <div class="blur g3"><span class="ms fill">lock</span></div>
+            </div>
+          </div>
+          <div class="tabs">
+            <div class="tab"><span class="ms">explore</span>Discover</div>
+            <div class="tab on" style="position:relative"><span class="co" style="left:-6mm;top:-6mm">4</span><span class="ms fill">bolt</span>Pulse<span class="dot"></span></div>
+            <div class="tab"><span class="ms">favorite</span>Likes</div>
+            <div class="tab"><span class="ms">chat_bubble</span>Chats</div>
+            <div class="tab"><span class="ms">person</span>Profile</div>
+          </div>
+        </div>
+      </div>
+      <p class="caption">The Pulse tab before you answer</p>
+    </div>
+  </div>
+
+  <ol class="legend gold" style="margin-top:8mm">
+    <li><span class="n">1</span><p><b>Notification.</b> At 7:30 PM every evening you get “Today's Pulse is live ⚡” with the question. Tap it to jump straight to the Pulse tab.</p></li>
+    <li><span class="n">2</span><p><b>Countdown.</b> Shows exactly how long this Pulse stays open. When it hits zero, the next question loads automatically.</p></li>
+    <li><span class="n">3</span><p><b>Today's question</b> and its two sides, plus how many people have answered so far.</p></li>
+    <li><span class="n">4</span><p><b>Pulse tab.</b> A small dot on the ⚡ icon means you haven't answered today's Pulse yet. It disappears once you do.</p></li>
+  </ol>
+  <div class="tip"><span class="ms">notifications_active</span><p><b>Not getting the 7:30 PM alert?</b> Make sure notifications for SparkMate are allowed in your phone's settings. You can also just open the Pulse tab any time during the 24 hours.</p></div>
+
+  <div class="foot"><span>SparkMate · Daily Pulse guide</span><span>3</span></div>
+</section>
+
+<!-- ═════════════ 4. STEP 2 ANSWER ═════════════ -->
+<section class="page">
+  <div class="step"><div class="stepnum">2</div><h1>Pick your side and add a take</h1></div>
+  <p class="lede">This is the only thing you have to do each day. It takes about ten seconds.</p>
+
+  <div class="row" style="margin-top:8mm">
+    <div>
+      <div class="phone"><div class="notch"></div>
+        <div class="screen">
+          <div class="status"><span>7:32</span><span>●●● ▮</span></div>
+          <div class="body">
+            <div class="p-head">
+              <span class="p-eyebrow"><span class="ms fill">bolt</span>DAILY PULSE</span>
+              <span class="count"><span class="ms">timer</span>Ends in 23h 58m 03s</span>
+            </div>
+            <div class="q">Ideal Sunday?</div>
+            <div class="vs">😴 Sleep till noon &nbsp;vs&nbsp; 🚗 6 AM road trip</div>
+            <div class="sides" style="position:relative">
+              <span class="co" style="left:-2.5mm;top:-2.5mm">1</span>
+              <div class="side"><span class="e">😴</span>Sleep till noon</div>
+              <div class="side sel"><span class="e">🚗</span>6 AM road trip</div>
+            </div>
+            <div class="input" style="position:relative"><span class="co" style="right:-2.5mm;top:-3mm">2</span>Lonavala by 8, vada pav by 9, back before the traffic 🚗</div>
+            <div class="counter">54/120</div>
+            <div class="cta" style="position:relative"><span class="co" style="left:-2.5mm;top:-2.5mm">3</span>Submit &amp; see answers</div>
+          </div>
+          <div class="tabs">
+            <div class="tab"><span class="ms">explore</span>Discover</div>
+            <div class="tab on"><span class="ms fill">bolt</span>Pulse<span class="dot"></span></div>
+            <div class="tab"><span class="ms">favorite</span>Likes</div>
+            <div class="tab"><span class="ms">chat_bubble</span>Chats</div>
+            <div class="tab"><span class="ms">person</span>Profile</div>
+          </div>
+        </div>
+      </div>
+      <p class="caption">Choosing a side and writing a take</p>
+    </div>
+    <div class="col">
+      <ol class="legend gold" style="margin-top:4mm">
+        <li><span class="n">1</span><p><b>Tap a side.</b> Tap one of the two big cards. The one you pick turns black. Changed your mind? Just tap the other one — nothing is sent yet.</p></li>
+        <li><span class="n">2</span><p><b>Add a short take (optional).</b> A text box appears once you pick. Say <i>why</i> in up to 120 characters. You can leave it empty, but a good take is what makes people react to you.</p></li>
+        <li><span class="n">3</span><p><b>Tap “Submit &amp; see answers”.</b> Your answer is saved and the feed of other people's answers opens right away. You'll feel a little buzz when it goes through.</p></li>
+      </ol>
+
+      <div class="tip warn"><span class="ms">priority_high</span><p><b>Your answer is final.</b> You get one answer per Pulse and it can't be edited or changed afterwards, so read your take once before you submit.</p></div>
+
+      <h2>What makes a good take?</h2>
+      <ul>
+        <li><b>Be specific.</b> “Lonavala by 8, vada pav by 9” beats “I like trips”.</li>
+        <li><b>Be a little funny.</b> 😂 is one of the three reactions for a reason.</li>
+        <li><b>Leave a hook.</b> A take people can disagree with gets the 🤨 “Hard disagree, explain” reaction — and that starts conversations.</li>
+        <li><b>Keep it kind.</b> Takes are seen by real people near you.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="foot"><span>SparkMate · Daily Pulse guide</span><span>4</span></div>
+</section>
+
+<!-- ═════════════ 5. STEP 3 FEED ═════════════ -->
+<section class="page">
+  <div class="step"><div class="stepnum">3</div><h1>See everyone's answers</h1></div>
+  <p class="lede">The feed unlocks the moment you submit. Scroll through people near you, what they picked, and what they said.</p>
+
+  <div class="row" style="margin-top:7mm">
+    <div>
+      <div class="phone"><div class="notch"></div>
+        <div class="screen">
+          <div class="status"><span>7:33</span><span>●●● ▮</span></div>
+          <div class="body">
+            <div class="p-head">
+              <span class="p-eyebrow"><span class="ms fill">bolt</span>DAILY PULSE</span>
+              <span class="count"><span class="ms">timer</span>Ends in 23h 57m 40s</span>
+            </div>
+            <div class="q" style="font-size:13pt">Ideal Sunday?</div>
+            <div class="vs">😴 Sleep till noon &nbsp;vs&nbsp; 🚗 6 AM road trip</div>
+            <div class="you" style="position:relative"><span class="co" style="right:-2.5mm;top:-2.5mm">1</span><span class="lbl">YOU</span>🚗 6 AM road trip · “Lonavala by 8, vada pav by 9…”</div>
+            <div class="chips" style="position:relative"><span class="co" style="right:-2mm;top:-2mm">2</span>
+              <span class="chip on">All</span><span class="chip">🟢 Matched Vibes</span><span class="chip">🟠 Clashed</span>
+            </div>
+            <div class="likesleft" style="position:relative">⚡ 5 of 5 Pulse Likes left today<span class="co" style="right:4mm;top:-1mm">3</span></div>
+            <div class="card" style="position:relative">
+              <span class="co" style="left:-2.5mm;top:5mm">4</span>
+              <div class="who"><div class="av g2">A</div><div><div class="nm">Aanya <span class="ms fill">verified</span></div><div class="meta">26 · 3.4 km away</div></div><span class="vibe m" style="position:relative">🟢 Matched Vibes<span class="co" style="right:-2mm;top:-4.5mm">5</span></span></div>
+              <div class="opt">🚗 6 AM road trip</div>
+              <div class="take">Sunrise, highway chai, and a playlist I've been saving for this.</div>
+              <div class="reacts"><div class="react"><span class="e">💯</span>100% Agree</div><div class="react"><span class="e">😂</span>Made me laugh</div><div class="react"><span class="e">🤨</span>Hard disagree</div></div>
+            </div>
+            <div class="card">
+              <div class="who"><div class="av g3">R</div><div><div class="nm">Rohan</div><div class="meta">28 · 7.9 km away</div></div><span class="vibe c">🟠 Clashed</span></div>
+              <div class="opt">😴 Sleep till noon</div>
+              <div class="take">Sunday is a human right, not a plan.</div>
+            </div>
+          </div>
+          <div class="tabs">
+            <div class="tab"><span class="ms">explore</span>Discover</div>
+            <div class="tab on"><span class="ms fill">bolt</span>Pulse</div>
+            <div class="tab"><span class="ms">favorite</span>Likes</div>
+            <div class="tab"><span class="ms">chat_bubble</span>Chats</div>
+            <div class="tab"><span class="ms">person</span>Profile</div>
+          </div>
+        </div>
+      </div>
+      <p class="caption">The unlocked feed — note the dot on Pulse is gone</p>
+    </div>
+    <div class="col">
+      <ol class="legend gold" style="margin-top:2mm">
+        <li><span class="n">1</span><p><b>Your answer</b> stays pinned at the top so you remember what you said.</p></li>
+        <li><span class="n">2</span><p><b>Filters.</b> <b>All</b> shows everyone. <b>🟢 Matched Vibes</b> shows only people who picked your side. <b>🟠 Clashed</b> shows only people who picked the other side.</p></li>
+        <li><span class="n">3</span><p><b>Likes left today.</b> How many Pulse Likes you can still send for this Pulse.</p></li>
+        <li><span class="n">4</span><p><b>Answer card.</b> Name, age, distance, a ✓ if they're verified, the side they picked, and their take in large type. <b>Tap their photo or name</b> to open their full profile before deciding.</p></li>
+        <li><span class="n">5</span><p><b>Vibe badge.</b> Green if you picked the same side, amber if you didn't. Clashing isn't bad — opposites make for good first chats.</p></li>
+      </ol>
+
+      <h2>Who shows up here?</h2>
+      <ul>
+        <li>People who answered <b>today's</b> Pulse, newest first.</li>
+        <li>Matching <b>your Discover filters</b> — the gender you're interested in, your age range and your distance.</li>
+        <li>Not people you've already liked, passed, matched with or blocked.</li>
+      </ul>
+      <div class="tip"><span class="ms">travel_explore</span><p>If only a few people near you have answered, you'll see the note <i>“Not many answers nearby yet, so we're showing people further away too.”</i> Pull down to refresh — more answers roll in through the night.</p></div>
+    </div>
+  </div>
+
+  <div class="foot"><span>SparkMate · Daily Pulse guide</span><span>5</span></div>
+</section>
+
+<!-- ═════════════ 6. STEP 4 REACT ═════════════ -->
+<section class="page">
+  <div class="step"><div class="stepnum">4</div><h1>React with a Pulse Like</h1></div>
+  <p class="lede">Each answer card has three reaction buttons. Tapping any one of them sends that person a <b>Pulse Like</b> — a normal Like that also tells them which take you reacted to and how.</p>
+
+  <h2>The three reactions</h2>
+  <table>
+    <tr><th style="width:30%">Button</th><th style="width:30%">What they see</th><th>Use it when…</th></tr>
+    <tr><td><b>💯 100% Agree</b></td><td>“💯 100% Agree”</td><td>Their take is exactly what you'd have said.</td></tr>
+    <tr><td><b>😂 Made me laugh</b></td><td>“😂 Made me laugh”</td><td>It was funny. Simple.</td></tr>
+    <tr><td><b>🤨 Hard disagree</b></td><td>“🤨 Hard disagree, explain”</td><td>You think they're wrong and want them to defend it. Great with 🟠 Clashed answers.</td></tr>
+  </table>
+
+  <div class="row" style="margin-top:7mm">
+    <div>
+      <div class="phone" style="height:112mm"><div class="notch"></div>
+        <div class="screen">
+          <div class="status"><span>7:35</span><span>●●● ▮</span></div>
+          <div class="body">
+            <div class="likesleft" style="margin-top:1mm">⚡ 4 of 5 Pulse Likes left today</div>
+            <div class="card">
+              <div class="who"><div class="av g3">R</div><div><div class="nm">Rohan</div><div class="meta">28 · 7.9 km away</div></div><span class="vibe c">🟠 Clashed</span></div>
+              <div class="opt">😴 Sleep till noon</div>
+              <div class="take">Sunday is a human right, not a plan.</div>
+              <div class="reacts" style="position:relative"><span class="co" style="left:-2.5mm;top:-3mm">1</span><div class="react"><span class="e">💯</span>100% Agree</div><div class="react"><span class="e">😂</span>Made me laugh</div><div class="react" style="outline:.5mm solid #111"><span class="e">🤨</span>Hard disagree</div></div>
+            </div>
+            <div class="card">
+              <div class="who"><div class="av g4">M</div><div><div class="nm">Meera <span class="ms fill">verified</span></div><div class="meta">25 · 2.1 km away</div></div><span class="vibe m">🟢 Matched Vibes</span></div>
+              <div class="opt">🚗 6 AM road trip</div>
+              <div class="take">Only if I'm in charge of snacks.</div>
+            </div>
+          </div>
+          <div class="toast" style="bottom:4mm"><span class="co" style="right:-2mm;top:-3mm">2</span><span>Pulse Like sent to Aanya ⚡</span></div>
+        </div>
+      </div>
+      <p class="caption">Sending a reaction</p>
+    </div>
+    <div class="col">
+      <ol class="legend gold">
+        <li><span class="n">1</span><p><b>Tap a reaction</b> on any card. That person's card slides out of your feed, since you've now liked them.</p></li>
+        <li><span class="n">2</span><p><b>Confirmation.</b> You'll see “Pulse Like sent to [name] ⚡”. If they had already liked you, you'll get an instant <b>🎉 It's a match!</b> screen instead (see Step 5).</p></li>
+      </ol>
+
+      <h2>Daily limits</h2>
+      <table>
+        <tr><th>Plan</th><th>Pulse Likes per Pulse</th></tr>
+        <tr><td>Free</td><td><b>5</b></td></tr>
+        <tr><td>Premium</td><td><b>20</b></td></tr>
+      </table>
+      <p style="margin-top:3mm">Your Pulse Likes reset with each new Pulse at 7:30 PM. They're separate from your Discover swipes, so using them doesn't eat into your daily swipe limit.</p>
+      <div class="tip"><span class="ms">workspace_premium</span><p>When you run out you'll see <i>“You've used today's 5 Pulse Likes.”</i> with a <b>Get more</b> button that opens Premium.</p></div>
+      <div class="tip"><span class="ms">visibility</span><p><b>Look before you like.</b> Tap someone's photo or name first to see their full profile. Reacting is a real Like.</p></div>
+    </div>
+  </div>
+
+  <div class="foot"><span>SparkMate · Daily Pulse guide</span><span>6</span></div>
+</section>
+
+<!-- ═════════════ 7. STEP 5 MATCH ═════════════ -->
+<section class="page">
+  <div class="step"><div class="stepnum">5</div><h1>Match and start chatting</h1></div>
+  <p class="lede">A Pulse Like works just like a normal Like. When both of you like each other, it's a match — and the chat already has something to talk about.</p>
+
+  <div class="row" style="margin-top:7mm;gap:6mm;justify-content:center">
+    <div>
+      <div class="phone" style="width:56mm;height:118mm"><div class="notch"></div>
+        <div class="screen">
+          <div class="status"><span>8:02</span><span>●●● ▮</span></div>
+          <div class="body">
+            <div class="q" style="font-size:13pt;margin-top:1mm">Likes</div>
+            <div class="likecard g4" style="position:relative">
+              <span class="co" style="right:2mm;top:2mm">1</span>
+              <div class="inner">
+                <div style="font-weight:700;font-size:8pt">Meera, 25</div>
+                <div style="margin-top:1.3mm"><span class="pill">⚡ Liked your Pulse · 🤨 Hard disagree, explain</span></div>
+                <div style="font-style:italic;font-size:5.8pt;margin-top:1mm;opacity:.85">Your take: Lonavala by 8, vada pav by 9…</div>
+              </div>
+            </div>
+          </div>
+          <div class="tabs">
+            <div class="tab"><span class="ms">explore</span>Discover</div>
+            <div class="tab"><span class="ms">bolt</span>Pulse</div>
+            <div class="tab on"><span class="ms fill">favorite</span>Likes</div>
+            <div class="tab"><span class="ms">chat_bubble</span>Chats</div>
+            <div class="tab"><span class="ms">person</span>Profile</div>
+          </div>
+        </div>
+      </div>
+      <p class="caption">Someone liked your take</p>
+    </div>
+    <div>
+      <div class="phone" style="width:56mm;height:118mm"><div class="notch"></div>
+        <div class="screen matchscr">
+          <div class="status"><span>8:03</span><span>●●● ▮</span></div>
+          <div class="its" style="position:relative;font-style:normal;font-family:Inter;font-weight:800;font-size:15pt">🎉 IT'S A MATCH!<span class="co" style="right:-1mm;top:-6mm">2</span></div>
+          <div style="font-size:6.5pt;opacity:.7;margin-top:1.5mm">You both liked each other!</div>
+          <div class="pair"><div class="av g4">M</div><div class="av g1">Y</div></div>
+          <div style="flex:1"></div>
+          <div class="wbtn" style="background:#fff;color:#111">Start Chat 💬</div>
+          <div class="wbtn" style="border:1px solid rgba(255,255,255,.35);margin-bottom:10mm">Keep Swiping</div>
+        </div>
+      </div>
+      <p class="caption">The match screen</p>
+    </div>
+    <div>
+      <div class="phone" style="width:56mm;height:118mm"><div class="notch"></div>
+        <div class="screen">
+          <div class="status"><span>8:04</span><span>●●● ▮</span></div>
+          <div style="display:flex;align-items:center;gap:2mm;padding:1mm 4mm 2mm;background:#fff">
+            <span class="ms" style="font-size:9pt">arrow_back_ios</span><div class="av g4" style="width:6mm;height:6mm;font-size:5.5pt">M</div><b style="font-size:7pt">Meera</b>
+          </div>
+          <div class="body" style="padding-top:0">
+            <div class="banner" style="position:relative">
+              <span class="co" style="right:2mm;top:2mm">3</span>
+              <div class="t"><span class="ms fill">push_pin</span>YOU MATCHED ON THE PULSE</div>
+              <div class="qq">Ideal Sunday?</div>
+              <div class="r"><span class="w">Meera</span><div><b>🚗 6 AM road trip</b><i>“Only if I'm in charge of snacks.”</i></div></div>
+              <div class="r"><span class="w">You</span><div><b>🚗 6 AM road trip</b><i>“Lonavala by 8, vada pav by 9…”</i></div></div>
+            </div>
+            <div class="bubble them">Vada pav by 9 is ambitious. Defend it 😄</div>
+            <div class="bubble me">Leave at 6, no stops. I've done the maths.</div>
+          </div>
+        </div>
+      </div>
+      <p class="caption">Your answers, pinned in the chat</p>
+    </div>
+  </div>
+
+  <ol class="legend gold" style="margin-top:7mm">
+    <li><span class="n">1</span><p><b>When someone Pulse-Likes you</b>, you get a notification (“Someone liked your Pulse answer ⚡ — [name] reacted 💯 100% Agree to your take.”). In the <b>Likes</b> tab their card shows which reaction they sent and which of your takes it was for, so you know why before you like back.</p></li>
+    <li><span class="n">2</span><p><b>Like them back</b> (from Likes, Discover, or by reacting to <i>their</i> Pulse answer) and you'll see <b>🎉 It's a match!</b>. Tap <b>Start Chat 💬</b> to go straight to the chat.</p></li>
+    <li><span class="n">3</span><p><b>The Pulse banner.</b> A chat that started from the Pulse keeps both your answers pinned at the top under “You matched on the Pulse”. Tap the banner to collapse or expand it. It's the perfect first message: argue about it.</p></li>
+  </ol>
+
+  <div class="foot"><span>SparkMate · Daily Pulse guide</span><span>7</span></div>
+</section>
+
+<!-- ═════════════ 8. STEP 6 PINNED ═════════════ -->
+<section class="page">
+  <div class="step"><div class="stepnum">6</div><h1>Pin your best answers</h1></div>
+  <p class="lede">Every answer you give is saved. Pick up to three favourites and they appear on your profile as <b>Pinned Pulses</b> — they often say more about you than a bio.</p>
+
+  <div class="row" style="margin-top:7mm">
+    <div>
+      <div class="phone"><div class="notch"></div>
+        <div class="screen">
+          <div class="status"><span>9:10</span><span>●●● ▮</span></div>
+          <div class="body">
+            <div class="q" style="font-size:13pt;margin-top:1mm">Profile</div>
+            <div class="card" style="position:relative">
+              <span class="co" style="right:-2mm;top:-2mm">1</span>
+              <div style="display:flex;justify-content:space-between;align-items:center">
+                <span style="font-size:5.6pt;font-weight:700;letter-spacing:.14em;color:var(--t3)">PINNED PULSES</span>
+                <b style="font-size:6.5pt">Choose</b>
+              </div>
+              <p style="font-size:6.2pt;color:var(--t2);margin-top:1.8mm;line-height:1.4">Pin up to 3 of your favourite Daily Pulse answers. They show on your profile and say more than a bio.</p>
+            </div>
+            <div style="margin-top:5mm;font-family:Fraunces,Georgia,serif;font-size:11pt;position:relative">Pin your Pulses<span class="co" style="right:0;top:0">2</span></div>
+            <div style="font-size:5.8pt;color:var(--t3);margin-top:.6mm">2 of 3 selected</div>
+            <div class="quote" style="border:.5mm solid #111"><div class="qh"><span class="ms">bolt</span>Ideal Sunday?<span class="ms fill" style="margin-left:auto;color:#111">check_circle</span></div><div class="qo">🚗 6 AM road trip</div><div class="qt">“Lonavala by 8, vada pav by 9, back before the traffic 🚗”</div></div>
+            <div class="quote" style="border:.5mm solid #111"><div class="qh"><span class="ms">bolt</span>Chai or coffee?<span class="ms fill" style="margin-left:auto;color:#111">check_circle</span></div><div class="qo">🍵 Cutting chai forever</div><div class="qt">“Coffee is a personality. Chai is a lifestyle.”</div></div>
+            <div class="quote"><div class="qh"><span class="ms">bolt</span>Pets?<span class="ms" style="margin-left:auto">radio_button_unchecked</span></div><div class="qo">🐕 Dog person</div></div>
+            <div class="cta" style="margin-top:2.4mm">Save</div>
+          </div>
+        </div>
+      </div>
+      <p class="caption">Choosing Pinned Pulses</p>
+    </div>
+    <div class="col">
+      <h2 style="margin-top:0">How to pin</h2>
+      <ol class="legend gold">
+        <li><span class="n">1</span><p>Go to the <b>Profile</b> tab and find the <b>Pinned Pulses</b> card. Tap <b>Choose</b> (or <b>Edit</b> if you've pinned some already).</p></li>
+        <li><span class="n">2</span><p>A list of your past answers opens, newest first. <b>Tap up to three</b> to select them, then save.</p></li>
+      </ol>
+      <p>Your pinned answers now show on your profile to anyone who opens it — in Discover, in Likes, and from the Pulse feed.</p>
+
+      <h2>How it looks to others</h2>
+      <div style="background:var(--paper);border-radius:4mm;padding:4mm">
+        <div style="font-size:7.5pt;font-weight:700;letter-spacing:.14em;color:var(--t3)">PINNED PULSES</div>
+        <div class="quote" style="background:#fff;padding:3.5mm"><div class="qh" style="font-size:8pt"><span class="ms" style="font-size:10pt">bolt</span>Chai or coffee?</div><div class="qo" style="font-size:9.5pt">🍵 Cutting chai forever</div><div class="qt" style="font-size:12pt">“Coffee is a personality. Chai is a lifestyle.”</div></div>
+      </div>
+
+      <div class="tip"><span class="ms">info</span><p>You can only pin answers you actually gave. If the list is empty you'll see <i>“Answer a Daily Pulse first, then pin your favourites here.”</i> — answer tonight's and come back.</p></div>
+      <div class="tip"><span class="ms">auto_awesome</span><p>Change your pins any time. Rotate in a new favourite when a great question comes up.</p></div>
+    </div>
+  </div>
+
+  <div class="foot"><span>SparkMate · Daily Pulse guide</span><span>8</span></div>
+</section>
+
+<!-- ═════════════ 9. AROUND THE APP + RULES ═════════════ -->
+<section class="page">
+  <p class="eyebrow">Beyond the Pulse tab</p>
+  <h1>Pulse around the app</h1>
+
+  <div class="row" style="margin-top:4mm">
+    <div>
+      <div class="phone" style="height:104mm"><div class="notch"></div>
+        <div class="screen">
+          <div class="status"><span>9:30</span><span>●●● ▮</span></div>
+          <div class="body">
+            <div class="q" style="font-size:13pt;margin-top:1mm">Discover</div>
+            <div class="discover g6">
+              <div class="inner">
+                <div class="nm">Kabir, 27</div>
+                <div style="font-size:6pt;opacity:.85;margin-top:.5mm">Product designer · 4 km away</div>
+                <div class="tag" style="position:relative"><span class="ms fill">bolt</span>Active today · Matched Vibes on Pulse<span class="co" style="right:-3mm;top:-3.5mm">1</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="tabs">
+            <div class="tab on"><span class="ms fill">explore</span>Discover</div>
+            <div class="tab"><span class="ms">bolt</span>Pulse</div>
+            <div class="tab"><span class="ms">favorite</span>Likes</div>
+            <div class="tab"><span class="ms">chat_bubble</span>Chats</div>
+            <div class="tab"><span class="ms">person</span>Profile</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="col">
+      <ol class="legend gold">
+        <li><span class="n">1</span><p><b>Tags in Discover.</b> Profiles of people who answered today's Pulse show a small tag while you swipe:</p></li>
+      </ol>
+      <table style="margin-top:0">
+        <tr><td><b>Active today on Pulse</b></td><td>They answered today. You haven't yet, so you can't see which side.</td></tr>
+        <tr><td><b>Active today · Matched Vibes on Pulse</b></td><td>You both answered and picked the same side.</td></tr>
+        <tr><td><b>Active today · Clashed on Pulse</b></td><td>You both answered and picked different sides.</td></tr>
+      </table>
+      <p style="margin-top:3mm">Only the tag is shown — never their actual answer. Answering the Pulse yourself is what turns “Active today” into Matched or Clashed.</p>
+      <h2>Other places you'll see it</h2>
+      <ul>
+        <li><b>Likes tab</b> — Pulse Likes show the reaction and your take.</li>
+        <li><b>Chats</b> — Pulse matches keep both answers pinned on top.</li>
+        <li><b>Profiles</b> — up to three Pinned Pulses.</li>
+              </ul>
+    </div>
+  </div>
+
+  <h2>Rules, limits and privacy at a glance</h2>
+  <table class="tight">
+    <tr><th style="width:36%">Topic</th><th>How it works</th></tr>
+    <tr><td>When</td><td>New question every day at 7:30 PM India time, live for 24 hours.</td></tr>
+    <tr><td>Answers</td><td>One per Pulse. Can't be changed. Take is optional, max 120 characters.</td></tr>
+    <tr><td>Who can see my answer</td><td>Only people who have answered the same Pulse and whose filters (gender, age, distance) you match. Nobody can browse answers without answering first.</td></tr>
+    <tr><td>Pulse Likes</td><td>5 per Pulse on Free, 20 on Premium. Separate from swipes. Reset at 7:30 PM.</td></tr>
+    <tr><td>Blocking &amp; hiding</td><td>Blocked people never see you, and you never see them. Ghost mode or a hidden location keeps you out of other people's Pulse feeds.</td></tr>
+  </table>
+
+  <div class="foot"><span>SparkMate · Daily Pulse guide</span><span>9</span></div>
+</section>
+
+<!-- ═════════════ 10. TIPS + FAQ ═════════════ -->
+<section class="page">
+  <p class="eyebrow">Get the most out of it</p>
+  <h1>Tips and FAQ</h1>
+
+  <h2>Five tips</h2>
+  <ol>
+    <li><b>Answer early.</b> Answers are shown newest-first, but answering soon after 7:30 PM gives you the most time to react and be reacted to before the Pulse ends.</li>
+    <li><b>Always add a take.</b> A side alone is a coin flip. A take is a personality.</li>
+    <li><b>Spend Pulse Likes on Clashed answers too.</b> “🤨 Hard disagree, explain” is one of the best openers in the app.</li>
+    <li><b>Check profiles first.</b> Tap a photo or name to see the whole person before you use one of your 5 likes.</li>
+    <li><b>Keep your pins fresh.</b> Three great Pinned Pulses make your profile far more fun to read.</li>
+  </ol>
+
+  <h2>Frequently asked questions</h2>
+  <div class="faq two">
+    <div class="q1"><h3>Why can't I see anyone's answers?</h3><p>You need to answer today's Pulse first. That's the “give to get” rule.</p></div>
+    <div class="q1"><h3>Can I change my answer or take?</h3><p>No. Each Pulse takes one final answer. Tomorrow's a new question.</p></div>
+    <div class="q1"><h3>The feed says I'm all caught up.</h3><p>You've seen everyone who has answered so far. More answers come in through the evening — pull down to refresh later.</p></div>
+    <div class="q1"><h3>Why am I seeing people further away?</h3><p>When fewer than about ten people near you have answered, the feed widens so it isn't empty. You'll see a note when this happens.</p></div>
+    <div class="q1"><h3>Someone I liked on Discover isn't in the feed.</h3><p>People you've already liked, passed, matched with or blocked are left out, since you've already made a call on them.</p></div>
+    <div class="q1"><h3>“That Pulse has ended.”</h3><p>The 24 hours ran out while the screen was open. Pull down to load the new question.</p></div>
+    <div class="q1"><h3>Does a Pulse Like use a swipe?</h3><p>No. Pulse Likes have their own daily count (5 free, 20 Premium).</p></div>
+    <div class="q1"><h3>Will people know I clashed with them?</h3><p>Only if they've answered too — both of you see the same 🟢/🟠 badge. People who haven't answered just see “Active today on Pulse”.</p></div>
+    <div class="q1"><h3>I didn't get the 7:30 PM notification.</h3><p>Check that SparkMate notifications are on in your phone settings. The Pulse tab dot will still tell you there's a question waiting.</p></div>
+    <div class="q1"><h3>Who writes the questions?</h3><p>The SparkMate team. They're light and playful by design.</p></div>
+  </div>
+
+  <div style="margin-top:9mm;background:#111;color:#fff;border-radius:5mm;padding:7mm 8mm;display:flex;align-items:center;gap:6mm">
+    <div class="bolt" style="width:13mm;height:13mm;border-radius:3.5mm;flex:none"><span class="ms fill" style="font-size:22pt">bolt</span></div>
+    <div><div class="serif" style="font-size:17pt">See you at 7:30.</div><div style="font-size:9.5pt;opacity:.7;margin-top:1mm">Open the Pulse tab tonight, pick a side, and say why.</div></div>
+  </div>
+
+  <div class="foot"><span>SparkMate · Daily Pulse guide</span><span>10</span></div>
+</section>
+
+</body>
+</html>

@@ -3,8 +3,9 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:image_picker/image_picker.dart';
 import 'dart:io';
-import 'dart:math';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_storage/firebase_storage.dart';
+import 'package:sparkmate/services/backend.dart';
 import 'package:sparkmate/theme/app_colors.dart';
 
 class VerificationScreen extends StatefulWidget {
@@ -19,21 +20,15 @@ class _VerificationScreenState extends State<VerificationScreen> {
   String verificationStatus = "unverified";
   File? selfieFile;
   bool isLoading = false;
-  
-  // Strict poses using custom 3D asset hand gesture illustrations
-  final List<Map<String, String>> poses = [
-    {"image": "assets/poses/pose_peace.png", "name": "Peace Sign"},
-    {"image": "assets/poses/pose_thumbs_up.png", "name": "Thumbs Up"},
-    {"image": "assets/poses/pose_ok.png", "name": "Okay Sign"},
-    {"image": "assets/poses/pose_heart.png", "name": "Finger Heart"}
-  ];
-  late Map<String, String> targetPose;
+  String rejectionReason = "";
+
+  // The pose to copy: a selfie with a peace sign. The server checks for it.
+  static const String poseEmoji = "🤳✌️";
+  static const String poseName = "Selfie + Peace Sign";
 
   @override
   void initState() {
     super.initState();
-    // Pick a random pose when they open the screen
-    targetPose = poses[Random().nextInt(poses.length)];
     loadStatus();
   }
 
@@ -43,6 +38,7 @@ class _VerificationScreenState extends State<VerificationScreen> {
       if (mounted) {
         setState(() {
           verificationStatus = doc.data()?["verificationStatus"] ?? "unverified";
+          rejectionReason = doc.data()?["verificationReason"] ?? "";
         });
       }
     } catch (e) {
@@ -54,6 +50,7 @@ class _VerificationScreenState extends State<VerificationScreen> {
     final picker = ImagePicker();
     final picked = await picker.pickImage(
       source: ImageSource.camera,
+      preferredCameraDevice: CameraDevice.front,
       imageQuality: 70,
     );
     if (picked == null) return;
@@ -78,31 +75,24 @@ class _VerificationScreenState extends State<VerificationScreen> {
       final uploadTask = await ref.putFile(selfieFile!, metadata);
 
       if (uploadTask.state == TaskState.success) {
-        final url = await ref.getDownloadURL();
-
-        // The selfie link stays private; reviewers read it from the private
-        // doc or from Storage (verifications/{uid}.jpg).
-        await FirebaseFirestore.instance
-            .collection("users")
-            .doc(uid)
-            .collection("private")
-            .doc("info")
-            .set({"verificationSelfie": url}, SetOptions(merge: true));
-        await FirebaseFirestore.instance.collection("users").doc(uid).update({
-          "verificationStatus": "pending",
-          "verificationPoseRequested": targetPose["name"],
-          "verificationSubmittedAt": FieldValue.serverTimestamp(),
-        });
+        // The server looks at the selfie and decides: verified or rejected.
+        final result = await Backend.call("verifySelfie");
+        final status = result["status"] as String? ?? "rejected";
+        final reason = result["reason"] as String? ?? "";
 
         if (mounted) {
           setState(() {
-            verificationStatus = "pending";
+            verificationStatus = status;
+            rejectionReason = reason;
+            selfieFile = null;
             isLoading = false;
           });
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: const Text("Submitted! We'll review within 24hrs ✅"),
-              backgroundColor: AppColors.success,
+              content: Text(status == "verified"
+                  ? "You're verified! ✅"
+                  : "Not approved. ${reason.isEmpty ? "Please try again." : reason}"),
+              backgroundColor: status == "verified" ? AppColors.success : AppColors.error,
             ),
           );
         }
@@ -113,9 +103,12 @@ class _VerificationScreenState extends State<VerificationScreen> {
       debugPrint("Error: $e");
       if (mounted) {
         setState(() => isLoading = false);
+        final message = e is FirebaseFunctionsException
+            ? (e.message ?? "Something went wrong. Please try again.")
+            : "Something went wrong. Please try again.";
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text("Error: $e"),
+            content: Text(message),
             backgroundColor: AppColors.error,
           ),
         );
@@ -182,7 +175,9 @@ class _VerificationScreenState extends State<VerificationScreen> {
 
               const SizedBox(height: 24),
 
-              if (verificationStatus == "unverified") ...[
+              // "pending" is left over from the old manual review; let those
+              // users run the automatic check too.
+              if (verificationStatus != "verified") ...[
                 Text(
                   "Mimic this pose!",
                   style: TextStyle(
@@ -193,7 +188,7 @@ class _VerificationScreenState extends State<VerificationScreen> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  "To prove you're real, take a live selfie mimicking the pose below. No old photos allowed.",
+                  "Take a live selfie showing your face and a peace sign ✌️ with one hand. We check it automatically.",
                   textAlign: TextAlign.center,
                   style: TextStyle(color: AppColors.textSecondary(context), fontSize: 14),
                 ),
@@ -218,17 +213,12 @@ class _VerificationScreenState extends State<VerificationScreen> {
                       ),
                     ],
                   ),
-                  padding: const EdgeInsets.all(12),
-                  child: ClipOval(
-                    child: Image.asset(
-                      targetPose["image"]!,
-                      fit: BoxFit.cover,
-                    ),
-                  ),
+                  alignment: Alignment.center,
+                  child: const Text(poseEmoji, style: TextStyle(fontSize: 56)),
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  targetPose["name"]!,
+                  poseName,
                   style: TextStyle(
                     fontSize: 18, 
                     fontWeight: FontWeight.bold, 
@@ -297,25 +287,8 @@ class _VerificationScreenState extends State<VerificationScreen> {
                   onPressed: isLoading ? null : submitVerification,
                   child: isLoading
                       ? CircularProgressIndicator(color: AppColors.onThemePrimary(context))
-                      : Text("Submit for Verification", style: TextStyle(fontSize: 16, color: AppColors.onThemePrimary(context), fontWeight: FontWeight.bold)),
+                      : Text("Verify Me", style: TextStyle(fontSize: 16, color: AppColors.onThemePrimary(context), fontWeight: FontWeight.bold)),
                 ),
-              ],
-
-              if (verificationStatus == "pending") ...[
-                const SizedBox(height: 60),
-                const Icon(Icons.hourglass_top, size: 80, color: Colors.orange),
-                const SizedBox(height: 20),
-                Text(
-                  "Under Review",
-                  style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: AppColors.textPrimary(context)),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  "Your selfie is being reviewed against your profile photos.\nThis usually takes less than 24 hours.",
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: AppColors.textSecondary(context), fontSize: 15),
-                ),
-                const SizedBox(height: 60),
               ],
 
               if (verificationStatus == "verified") ...[
@@ -385,9 +358,11 @@ class _VerificationScreenState extends State<VerificationScreen> {
       case "verified":
         return "You have a blue verified badge ✅";
       case "pending":
-        return "Under review — usually 24hrs";
+        return "Take a new selfie to finish verifying";
       case "rejected":
-        return "We couldn't match your selfie to your photos. Please try again.";
+        return rejectionReason.isNotEmpty
+            ? rejectionReason
+            : "Your selfie didn't match the pose. Please try again.";
       default:
         return "Verify to get more matches";
     }

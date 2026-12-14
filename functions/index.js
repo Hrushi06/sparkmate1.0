@@ -13,6 +13,7 @@
  *              getTurnCredentials (Metered TURN relay for WebRTC)
  *  Pulse       dropDailyPulse (7:30 PM IST), getPulseFeed,
  *              submitPulseAnswer, sendPulseLike, setPinnedPulses
+ *  Verify      verifySelfie (checks the peace-sign selfie with Claude)
  *  Safety      blockUser, unmatchUser, checkDevice, registerDevice
  *  Account     deleteAccount (wipes the user's data and login)
  *  Likes       getWhoLikedMe (full list for premium, count for free)
@@ -26,16 +27,21 @@
  *   firebase functions:secrets:set REVENUECAT_WEBHOOK_AUTH
  *   firebase functions:secrets:set METERED_DOMAIN    (e.g. sparkmate.metered.live)
  *   firebase functions:secrets:set METERED_API_KEY   (TURN relay for voice calls)
+ *   firebase functions:secrets:set ANTHROPIC_API_KEY (selfie pose verification)
  */
 
 const crypto = require("crypto");
+const Anthropic = require("@anthropic-ai/sdk").default;
 const {setGlobalOptions} = require("firebase-functions");
 const {
   onDocumentCreated,
   onDocumentDeleted,
+  onDocumentUpdated,
 } = require("firebase-functions/v2/firestore");
 const {onCall, onRequest, HttpsError} = require("firebase-functions/v2/https");
 const {onSchedule} = require("firebase-functions/v2/scheduler");
+const {onObjectFinalized} = require("firebase-functions/v2/storage");
+const vision = require("@google-cloud/vision");
 const {defineSecret} = require("firebase-functions/params");
 const logger = require("firebase-functions/logger");
 const {initializeApp} = require("firebase-admin/app");
@@ -57,18 +63,23 @@ const RAZORPAY_KEY_SECRET = defineSecret("RAZORPAY_KEY_SECRET");
 const REVENUECAT_WEBHOOK_AUTH = defineSecret("REVENUECAT_WEBHOOK_AUTH");
 const METERED_DOMAIN = defineSecret("METERED_DOMAIN");
 const METERED_API_KEY = defineSecret("METERED_API_KEY");
+const ANTHROPIC_API_KEY = defineSecret("ANTHROPIC_API_KEY");
 
 // Keep in sync with SwipeLimitService in the app.
-const FREE_DAILY_SWIPES = 30;
+const FREE_DAILY_SWIPES = 50;
 const PREMIUM_DAILY_SWIPES = 1000;
 const FREE_DAILY_SUPER_LIKES = 1;
 const PREMIUM_DAILY_SUPER_LIKES = 5;
 const MAX_ACCOUNTS_PER_DEVICE = 3;
 const BOOST_MINUTES = 30;
 const FREE_LIKES_PREVIEW = 3;
+// Selfie verification: attempts per user per UTC day (each one is a paid
+// Claude call).
+const MAX_VERIFY_ATTEMPTS_PER_DAY = 5;
 // Daily Pulse. Keep in sync with PulseService in the app.
 const FREE_DAILY_PULSE_LIKES = 5;
 const PREMIUM_DAILY_PULSE_LIKES = 20;
+const PULSE_TAKE_MIN = 3;
 const PULSE_TAKE_MAX = 120;
 const PULSE_MAX_PINNED = 3;
 const PULSE_MIN_FEED = 10; // below this, widen the radius
@@ -207,10 +218,14 @@ async function sendPush(uid, {title, body, data, channelId, priority, pref}) {
         notification: {
           channelId,
           priority: priority || "high",
-          sound: "default",
+          // res/raw/spark_notify (the channel's own sound wins on Android 8+).
+          sound: "spark_notify",
+          // res/drawable/ic_stat_sparkmate: the Cupid logo in the status bar.
+          icon: "ic_stat_sparkmate",
+          color: "#E5426B",
         },
       },
-      apns: {payload: {aps: {sound: "default"}}},
+      apns: {payload: {aps: {sound: "spark_notify.wav"}}},
     });
   } catch (error) {
     if (
@@ -473,7 +488,19 @@ exports.onNewMessage = onDocumentCreated(
       if (ids.length !== 2 || !ids.includes(message.senderId)) return;
       const recipientId = ids[0] === message.senderId ? ids[1] : ids[0];
 
+      // Call logs: only a missed call is worth a push (the call itself
+      // already rang the phone otherwise).
+      if (message.type === "call" && message.callStatus !== "missed") return;
+
+      // Archived chats stay quiet (the recipient chose that in Messages).
+      const prefs = await db.doc(`users/${recipientId}/private/chatPrefs`).get();
+      const archived = prefs.exists ? prefs.get("archived") : null;
+      if (archived && archived[message.senderId] === true) return;
+
       let preview = message.text || "";
+      if (message.type === "music") {
+        preview = `🎧 Shared a song: ${message.trackTitle || "a song"}`;
+      }
       if (message.type === "image") preview = "📷 Photo";
       if (message.type === "voice") preview = "🎤 Voice message";
       if (preview.length > 100) preview = preview.substring(0, 100) + "...";
@@ -496,6 +523,11 @@ exports.onNewMessage = onDocumentCreated(
 
 // Rings the callee's phone when the app isn't open. In the app the call
 // screen opens from a Firestore listener instead.
+//
+// Android gets a data-only, high-priority push: the app's background
+// handler shows a full-screen ringing call screen (Accept / Decline) with
+// the SparkMate ringtone. iOS gets an alert that plays the ringtone
+// (spark_ring.wav, ~24 s); tapping it opens the call.
 exports.onCallCreated = onDocumentCreated(
     "calls/{callId}",
     async (event) => {
@@ -505,13 +537,132 @@ exports.onCallCreated = onDocumentCreated(
       if (!callerId || !calleeId || callerId === calleeId) return;
       const match = await db.doc(`matches/${calleeId}/users/${callerId}`).get();
       if (!match.exists) return;
+      const token = await getFcmToken(calleeId);
+      if (!token) return;
       const callerName = await getName(callerId);
-      await sendPush(calleeId, {
-        title: `${callerName} is calling`,
-        body: "Incoming SparkMate voice call. Tap to answer.",
-        data: {type: "call", callId: event.params.callId, callerId},
-        channelId: "messages",
-      });
+      const callId = event.params.callId;
+      try {
+        await messaging.send({
+          token,
+          data: {
+            type: "call",
+            callId,
+            callerId,
+            callerName,
+            callerPhoto: call.callerPhoto || "",
+            sentAt: String(Date.now()),
+          },
+          android: {priority: "high", ttl: 45 * 1000},
+          apns: {
+            headers: {
+              "apns-priority": "10",
+              "apns-push-type": "alert",
+              "apns-expiration": String(Math.floor(Date.now() / 1000) + 45),
+            },
+            payload: {
+              aps: {
+                "alert": {
+                  title: `${callerName} is calling`,
+                  body: "Incoming SparkMate voice call. Tap to answer.",
+                },
+                "sound": "spark_ring.wav",
+                "interruption-level": "time-sensitive",
+              },
+            },
+          },
+        });
+      } catch (error) {
+        logger.error(`Call push to ${calleeId} failed: ${error.message}`);
+      }
+    },
+);
+
+// Stops the callee's phone ringing once the caller hangs up, the call is
+// answered somewhere or times out.
+exports.onCallUpdated = onDocumentUpdated(
+    "calls/{callId}",
+    async (event) => {
+      const before = event.data && event.data.before.data();
+      const after = event.data && event.data.after.data();
+      if (!before || !after) return;
+      if (before.status !== "ringing" || after.status === "ringing") return;
+      const token = await getFcmToken(after.calleeId);
+      if (!token) return;
+      try {
+        await messaging.send({
+          token,
+          data: {type: "call_ended", callId: event.params.callId},
+          android: {priority: "high", ttl: 60 * 1000},
+        });
+      } catch (error) {
+        logger.warn(`call_ended push failed: ${error.message}`);
+      }
+    },
+);
+
+// Call log in the chat: when a call finishes, one "call" message goes into
+// the two people's conversation (completed with its length, missed or
+// declined). Written here so there is exactly one entry per call, whoever
+// hangs up and even if one phone closed the app.
+exports.logCallInChat = onDocumentUpdated(
+    "calls/{callId}",
+    async (event) => {
+      const before = event.data && event.data.before.data();
+      const after = event.data && event.data.after.data();
+      if (!before || !after) return;
+      const {callerId, calleeId} = after;
+      if (!callerId || !calleeId || callerId === calleeId) return;
+      const ref = event.data.after.ref;
+
+      // Remember when the call was picked up, for its length.
+      if (after.status === "accepted" && before.status !== "accepted") {
+        if (!after.acceptedAt) {
+          await ref.update({acceptedAt: FieldValue.serverTimestamp()});
+        }
+        return;
+      }
+
+      const final = ["ended", "declined", "missed"];
+      if (!final.includes(after.status) || final.includes(before.status)) return;
+
+      const answered = !!after.acceptedAt || before.status === "accepted";
+      const endMs = after.endedAt && after.endedAt.toMillis ?
+        after.endedAt.toMillis() : Date.now();
+      const startMs = after.acceptedAt && after.acceptedAt.toMillis ?
+        after.acceptedAt.toMillis() : null;
+      const durationSec = answered && startMs ?
+        Math.max(0, Math.round((endMs - startMs) / 1000)) : 0;
+      const callStatus = answered ? "completed" :
+        after.status === "declined" ? "declined" : "missed";
+      const text = callStatus === "completed" ? "📞 Voice call" :
+        callStatus === "declined" ? "📞 Declined voice call" :
+        "📞 Missed voice call";
+
+      const chatId = [callerId, calleeId].sort().join("_");
+      const chatRef = db.doc(`chats/${chatId}`);
+      const chat = await chatRef.get();
+      if (!chat.exists) return; // unmatched since
+
+      try {
+        // Fixed id: a retried trigger can't log the same call twice.
+        await chatRef.collection("messages").doc(`call_${event.params.callId}`).create({
+          type: "call",
+          senderId: callerId,
+          text,
+          callStatus,
+          durationSec,
+          timestamp: FieldValue.serverTimestamp(),
+          seen: false,
+        });
+      } catch (error) {
+        if (error.code === 6) return; // ALREADY_EXISTS
+        throw error;
+      }
+      await chatRef.set({
+        lastMessage: text,
+        lastMessageTime: FieldValue.serverTimestamp(),
+        lastMessageSenderId: callerId,
+      }, {merge: true});
     },
 );
 
@@ -536,6 +687,151 @@ exports.getTurnCredentials = onCall(
         throw new HttpsError("internal", "Unexpected relay response.");
       }
       return {iceServers: servers};
+    },
+);
+
+// ── Selfie verification ────────────────────────────────────────────────
+
+const VERIFY_SCHEMA = {
+  type: "object",
+  properties: {
+    live_selfie: {
+      type: "boolean",
+      description: "A real camera photo of a real person, not a screen, " +
+        "printout, drawing, cartoon, mask or edited image.",
+    },
+    one_face_visible: {
+      type: "boolean",
+      description: "Exactly one person, face clearly visible and unobstructed.",
+    },
+    peace_sign: {
+      type: "boolean",
+      description: "That person is holding up a peace / V sign: index and " +
+        "middle fingers raised and apart, the other fingers folded.",
+    },
+    reason: {
+      type: "string",
+      description: "One short sentence for the user explaining a failure, " +
+        "or empty when everything passed.",
+    },
+  },
+  required: ["live_selfie", "one_face_visible", "peace_sign", "reason"],
+  additionalProperties: false,
+};
+
+const VERIFY_PROMPT =
+  "You check verification selfies for a dating app. The user was asked " +
+  "to take a live selfie showing their face while making a peace sign " +
+  "(✌️) with one hand. Judge only this photo. Be strict: if a check is " +
+  "unclear, mark it false. Write the reason to the user, kindly, " +
+  "in plain words (for example: \"We couldn't see a peace sign. Hold " +
+  "two fingers up in a V next to your face.\").";
+
+/**
+ * Checks the caller's verification selfie (Storage verifications/{uid}.jpg)
+ * for a live face making a peace sign, and sets verificationStatus to
+ * "verified" or "rejected". Returns {status, reason}.
+ */
+exports.verifySelfie = onCall(
+    {invoker: "public", secrets: [ANTHROPIC_API_KEY], timeoutSeconds: 120},
+    async (request) => {
+      const uid = requireAuth(request);
+      const userRef = db.doc(`users/${uid}`);
+      const user = await userRef.get();
+      if (!user.exists) {
+        throw new HttpsError("failed-precondition", "Finish your profile first.");
+      }
+      if (user.data().verificationStatus === "verified") {
+        return {status: "verified", reason: ""};
+      }
+
+      // Daily attempt limit, counted before the Claude call.
+      const today = new Date().toISOString().slice(0, 10);
+      const attemptsRef = db.doc(`verification_attempts/${uid}`);
+      await db.runTransaction(async (tx) => {
+        const snap = await tx.get(attemptsRef);
+        const d = snap.data() || {};
+        const count = d.date === today ? (d.count || 0) : 0;
+        if (count >= MAX_VERIFY_ATTEMPTS_PER_DAY) {
+          throw new HttpsError("resource-exhausted",
+              "Too many tries today. Please try again tomorrow.");
+        }
+        tx.set(attemptsRef, {date: today, count: count + 1});
+      });
+
+      const file = getStorage().bucket().file(`verifications/${uid}.jpg`);
+      const [exists] = await file.exists();
+      if (!exists) {
+        throw new HttpsError("failed-precondition", "Take your selfie first.");
+      }
+      const [bytes] = await file.download();
+
+      const client = new Anthropic({apiKey: ANTHROPIC_API_KEY.value().trim()});
+      let response;
+      try {
+        response = await client.beta.messages.create({
+          model: "claude-opus-5-5",
+          max_tokens: 4000,
+          betas: ["server-side-fallback-2026-07-01"],
+          fallbacks: "default",
+          output_config: {
+            effort: "low",
+            format: {type: "json_schema", schema: VERIFY_SCHEMA},
+          },
+          system: VERIFY_PROMPT,
+          messages: [{
+            role: "user",
+            content: [
+              {
+                type: "image",
+                source: {
+                  type: "base64",
+                  media_type: "image/jpeg",
+                  data: bytes.toString("base64"),
+                },
+              },
+              {type: "text", text: "Check this verification selfie."},
+            ],
+          }],
+        });
+      } catch (e) {
+        logger.error("verifySelfie: Claude request failed", e);
+        throw new HttpsError("unavailable",
+            "We couldn't check your selfie right now. Please try again.");
+      }
+
+      if (response.stop_reason === "refusal") {
+        logger.warn("verifySelfie: refused", response.stop_details);
+        throw new HttpsError("unavailable",
+            "We couldn't check this selfie. Please take a new one.");
+      }
+      const text = response.content
+          .filter((b) => b.type === "text").map((b) => b.text).join("");
+      let result;
+      try {
+        result = JSON.parse(text);
+      } catch (e) {
+        logger.error("verifySelfie: unreadable result", text);
+        throw new HttpsError("internal",
+            "We couldn't check your selfie. Please try again.");
+      }
+
+      const passed = result.live_selfie === true &&
+        result.one_face_visible === true &&
+        result.peace_sign === true;
+      const reason = passed ? "" :
+        (String(result.reason || "").slice(0, 200) ||
+          "Your selfie didn't match the pose. Please try again.");
+
+      await userRef.update({
+        verificationStatus: passed ? "verified" : "rejected",
+        isVerified: passed,
+        verifiedAt: passed ? FieldValue.serverTimestamp() : null,
+        verificationPoseRequested: "Peace Sign",
+        verificationReason: reason,
+        verificationCheckedAt: FieldValue.serverTimestamp(),
+      });
+      return {status: passed ? "verified" : "rejected", reason};
     },
 );
 
@@ -598,6 +894,27 @@ const PULSE_PROMPTS = [
   ["Social media?", ["📱", "Post everything"], ["🕶️", "Lurk only"]],
   ["Surprises?", ["🎁", "Love them"], ["😬", "Tell me in advance, please"]],
   ["Ideal vacation?", ["🏙️", "City, museums, cafés"], ["🌲", "Cabin, no Wi-Fi"]],
+  // Gen Z
+  ["Situationship or label?", ["🫠", "Vibes, no labels"], ["🏷️", "Define the relationship"]],
+  ["Left on read for 6 hours?", ["🧘", "Unbothered, they're busy"], ["🕵️", "Checking their last seen"]],
+  ["Soft launch or hard launch?", ["🤏", "Hand-in-frame soft launch"], ["📣", "Full face, full caption"]],
+  ["Main character energy?", ["🎬", "Every day is my movie"], ["🎞️", "Happy as the side quest"]],
+  ["Red flag or ick?", ["🚩", "Rude to the waiter"], ["🤢", "Claps when the plane lands"]],
+  ["Date night plan?", ["📍", "Planned down to the reel"], ["🎲", "Spontaneous, no itinerary"]],
+  ["Your love language?", ["📲", "Sending memes all day"], ["🤗", "Showing up in person"]],
+  ["Ghosting is…", ["👻", "Sometimes necessary"], ["🙅", "Never okay"]],
+  ["Delulu is the solulu?", ["🦄", "Manifesting it"], ["🧠", "Stay grounded"]],
+  ["Close friends story?", ["🟢", "My whole personality"], ["🔒", "Barely post at all"]],
+  ["Gym fit or comfy fit?", ["🏋️", "Matching set, always"], ["🛌", "Oversized hoodie era"]],
+  ["Rizz style?", ["😏", "Smooth one-liners"], ["🤓", "Unhinged but charming"]],
+  ["Playlist sharing?", ["🎧", "Collab playlist on date 2"], ["🙈", "My Spotify is private"]],
+  ["Reels at 2 AM?", ["📱", "Just one more…"], ["😴", "Phone down by midnight"]],
+  ["Matching on looks or bio?", ["👀", "Photos first"], ["📝", "Bio makes or breaks it"]],
+  ["Talking stage length?", ["⚡", "A week, then meet"], ["🐌", "A month of texting first"]],
+  ["Couple goals?", ["🎮", "Gaming duo"], ["✈️", "Travel buddies"]],
+  ["Ex follows you back?", ["🫡", "Mature, we're cool"], ["🚫", "Instant block"]],
+  ["Plans cancelled last minute?", ["🥳", "Secretly relieved"], ["😤", "Genuinely annoyed"]],
+  ["Astrology?", ["♏", "Tell me your big three"], ["🔭", "It's just space rocks"]],
 ];
 
 const IST_OFFSET_MS = 330 * 60 * 1000;
@@ -767,8 +1084,13 @@ exports.dropDailyPulse = onSchedule(
           body: `${prompt.questionText} ${a.emoji} ${a.label} or ${b.emoji} ${b.label}?`,
         },
         data: {type: "pulse", promptId: win.key},
-        android: {notification: {channelId: "pulse", sound: "default"}},
-        apns: {payload: {aps: {sound: "default"}}},
+        android: {notification: {
+          channelId: "pulse",
+          sound: "spark_notify",
+          icon: "ic_stat_sparkmate",
+          color: "#E5426B",
+        }},
+        apns: {payload: {aps: {sound: "spark_notify.wav"}}},
       });
       logger.info(`Daily Pulse ${win.key} dropped: ${prompt.questionText}`);
     },
@@ -785,6 +1107,10 @@ exports.submitPulseAnswer = onCall({invoker: "public"}, async (request) => {
     throw new HttpsError("invalid-argument", "Invalid take.");
   }
   const take = rawTake.replace(/\s+/g, " ").trim();
+  if ([...take].length < PULSE_TAKE_MIN) {
+    throw new HttpsError("invalid-argument",
+        "Add a short take to share why you picked that side.");
+  }
   if ([...take].length > PULSE_TAKE_MAX) {
     throw new HttpsError("invalid-argument",
         `Keep your take under ${PULSE_TAKE_MAX} characters.`);
@@ -884,6 +1210,7 @@ exports.getPulseFeed = onCall(
         if (!p.exists || theirBlocks[i].exists) return;
         const d = p.data();
         if (d.isBanned === true || d.isGhostMode === true) return;
+        if (d.underReview === true) return;
         if (d.settings && d.settings.isLocationHidden === true) return;
         if (!wantsGender(filters.interestedIn, d.gender)) return;
         const age = Number(d.age) || 0;
@@ -1071,6 +1398,236 @@ exports.unmatchUser = onCall({invoker: "public"}, async (request) => {
 });
 
 // ═══════════════════════════════════════════════════════════════════════
+// REPORTS: prioritise child safety, hide repeatedly reported profiles
+// ═══════════════════════════════════════════════════════════════════════
+
+const CHILD_SAFETY_REASON = "Underage or child safety";
+// Distinct reporters before a profile is hidden from Discover and Pulse
+// until someone reviews it in the console.
+const REPORTS_BEFORE_HIDE = 3;
+
+exports.onReportCreated = onDocumentCreated(
+    "reports/{reportId}",
+    async (event) => {
+      const report = event.data && event.data.data();
+      if (!report || typeof report.reportedUser !== "string") return;
+      const target = report.reportedUser;
+      const urgent = report.reason === CHILD_SAFETY_REASON;
+
+      await event.data.ref.set({
+        status: "open",
+        priority: urgent ? "urgent" : "normal",
+      }, {merge: true});
+
+      const all = await db.collection("reports")
+          .where("reportedUser", "==", target).get();
+      const reporters = new Set(all.docs.map((d) => d.data().reportedBy));
+      if (urgent || reporters.size >= REPORTS_BEFORE_HIDE) {
+        await db.doc(`users/${target}`).set({
+          underReview: true,
+          underReviewAt: FieldValue.serverTimestamp(),
+        }, {merge: true});
+        logger.warn("Profile hidden pending review", {
+          target, urgent, reporters: reporters.size,
+        });
+      }
+    },
+);
+
+// ═══════════════════════════════════════════════════════════════════════
+// MODERATION: screen uploaded photos with Cloud Vision SafeSearch
+// ═══════════════════════════════════════════════════════════════════════
+// Needs the Cloud Vision API enabled on the project.
+
+const visionClient = new vision.ImageAnnotatorClient();
+const LIKELIHOOD = {
+  UNKNOWN: 0, VERY_UNLIKELY: 1, UNLIKELY: 2, POSSIBLE: 3, LIKELY: 4,
+  VERY_LIKELY: 5,
+};
+
+/**
+ * Why an image breaks the content rules, or null if it is fine.
+ * @param {object} safe SafeSearch annotation
+ * @param {boolean} strict profile photos and stories (seen by everyone)
+ * @return {string|null}
+ */
+function moderationVerdict(safe, strict) {
+  const at = (k) => LIKELIHOOD[safe[k]] || 0;
+  if (at("adult") >= (strict ? LIKELIHOOD.LIKELY : LIKELIHOOD.VERY_LIKELY)) {
+    return "sexual";
+  }
+  if (at("violence") >= LIKELIHOOD.VERY_LIKELY) return "violent";
+  if (strict && at("racy") >= LIKELIHOOD.VERY_LIKELY) return "racy";
+  return null;
+}
+
+exports.moderateUpload = onObjectFinalized(
+    {memory: "512MiB"},
+    async (event) => {
+      const {name, bucket, contentType} = event.data;
+      if (!name || !contentType || !contentType.startsWith("image/")) return;
+      const parts = name.split("/");
+      const area = parts[0];
+      if (!["user_photos", "stories", "chats"].includes(area)) return;
+
+      const [result] = await visionClient.safeSearchDetection(
+          `gs://${bucket}/${name}`);
+      const safe = result.safeSearchAnnotation;
+      if (!safe) return;
+      const reason = moderationVerdict(safe, area !== "chats");
+      if (!reason) return;
+
+      const encoded = encodeURIComponent(name);
+      const uses = (url) => typeof url === "string" && url.includes(encoded);
+      let owner = null;
+
+      if (area === "user_photos") {
+        owner = parts[1];
+        const ref = db.doc(`users/${owner}`);
+        const d = (await ref.get()).data() || {};
+        const photos = (d.photos || []).filter((u) => !uses(u));
+        const update = {photos, photoUrl: photos[0] || ""};
+        if (Array.isArray(d.facePhotos)) {
+          update.facePhotos = d.facePhotos.filter((u) => !uses(u));
+        }
+        await ref.set(update, {merge: true});
+      } else if (area === "stories") {
+        owner = parts[1].split("_")[0];
+        const stories = await db.collection("stories")
+            .where("uid", "==", owner).get();
+        await Promise.all(stories.docs
+            .filter((d) => uses(d.data().imageUrl))
+            .map((d) => d.ref.delete()));
+      } else {
+        const chatId = parts[1];
+        const recent = await db.collection(`chats/${chatId}/messages`)
+            .orderBy("timestamp", "desc").limit(30).get();
+        for (const m of recent.docs) {
+          if (!uses(m.data().imageUrl)) continue;
+          owner = m.data().senderId;
+          await m.ref.update({
+            type: "text",
+            imageUrl: FieldValue.delete(),
+            text: "📷 Photo removed: it broke SparkMate's community rules.",
+          });
+        }
+      }
+
+      await getStorage().bucket(bucket).file(name)
+          .delete({ignoreNotFound: true});
+      await db.collection("moderation").add({
+        path: name, area, owner, reason,
+        safeSearch: {
+          adult: safe.adult, racy: safe.racy, violence: safe.violence,
+        },
+        createdAt: FieldValue.serverTimestamp(),
+      });
+      if (owner) {
+        await db.doc(`users/${owner}`).set({
+          moderationStrikes: FieldValue.increment(1),
+        }, {merge: true});
+        await sendPush(owner, {
+          title: "A photo was removed",
+          body: "One of your photos broke our community rules and was removed.",
+          data: {type: "moderation"},
+        }).catch(() => {});
+      }
+      logger.warn("Removed image", {name, reason, owner});
+    },
+);
+
+// ═══════════════════════════════════════════════════════════════════════
+// DISCOVER: build the swipe deck on the server
+// ═══════════════════════════════════════════════════════════════════════
+
+const DECK_MAX = 150;
+
+// Returns the uids for the caller's swipe deck, best first: hard filters
+// (seen, blocked, banned, hidden, gender, age) are applied here so the
+// app never downloads the whole users collection. The app loads these
+// profiles and applies the soft preferences itself.
+exports.getDeck = onCall(
+    {invoker: "public", memory: "512MiB"},
+    async (request) => {
+      const uid = requireAuth(request);
+      const me = (await db.doc(`users/${uid}`).get()).data() || {};
+      const filters = me.filters || {};
+      const minAge = Number(filters.minAge) || 18;
+      const maxAge = Number(filters.maxAge) || 60;
+      const rawDistance = Number(filters.maxDistance) || 0;
+      const maxDistance = !rawDistance ? 100 :
+        filters.distanceUnit === "km" ? rawDistance : rawDistance * 1.60934;
+      const anywhere = maxDistance >= DISTANCE_ANYWHERE_KM;
+      const myLat = typeof me.latitude === "number" ? me.latitude : null;
+      const myLng = typeof me.longitude === "number" ? me.longitude : null;
+
+      const ids = (path) => db.collection(path).select().get()
+          .then((s) => s.docs.map((d) => d.id));
+      const seen = new Set((await Promise.all([
+        ids(`swipes/${uid}/liked`),
+        ids(`swipes/${uid}/superLiked`),
+        ids(`swipes/${uid}/passed`),
+        ids(`matches/${uid}/users`),
+        ids(`users/${uid}/blocked_users`),
+      ])).flat());
+      seen.add(uid);
+
+      let query = db.collection("users");
+      if (filters.interestedIn && filters.interestedIn !== "Everyone") {
+        const map = {
+          "Men": "Man", "Women": "Woman", "Non-binary people": "Non-binary",
+        };
+        query = query.where("gender", "==",
+            map[filters.interestedIn] || filters.interestedIn);
+      }
+      const snap = await query.select(
+          "name", "age", "bio", "gender", "latitude", "longitude",
+          "isBanned", "isGhostMode", "underReview", "settings",
+          "boostExpiresAt").get();
+
+      const now = Date.now();
+      const people = [];
+      for (const doc of snap.docs) {
+        if (seen.has(doc.id)) continue;
+        const d = doc.data();
+        if (d.isBanned === true || d.isGhostMode === true) continue;
+        if (d.underReview === true) continue;
+        if (d.settings && d.settings.isLocationHidden === true) continue;
+        if (d.name == null || d.age == null || d.bio == null) continue;
+        if (!wantsGender(filters.interestedIn, d.gender)) continue;
+        const age = Number(d.age) || 0;
+        if (age > 0 && (age < minAge || age > maxAge)) continue;
+        let km = null;
+        if (myLat !== null && typeof d.latitude === "number" &&
+            typeof d.longitude === "number") {
+          km = kmBetween(myLat, myLng, d.latitude, d.longitude);
+        }
+        const boosted = !!(d.boostExpiresAt &&
+          d.boostExpiresAt.toMillis() > now);
+        const near = anywhere || km === null || km <= maxDistance;
+        people.push({uid: doc.id, km, boosted, near});
+      }
+
+      // Drop people who blocked the caller.
+      const theirBlocks = people.length ? await db.getAll(
+          ...people.map((p) => db.doc(`users/${p.uid}/blocked_users/${uid}`)),
+      ) : [];
+      const visible = people.filter((_, i) => !theirBlocks[i].exists);
+
+      visible.sort((a, b) =>
+        (b.boosted - a.boosted) || (b.near - a.near) ||
+        ((a.km === null ? 1e9 : a.km) - (b.km === null ? 1e9 : b.km)));
+
+      return {
+        candidates: visible.slice(0, DECK_MAX).map((p) => ({
+          uid: p.uid,
+          km: p.km === null ? null : Math.round(p.km * 10) / 10,
+        })),
+      };
+    },
+);
+
+// ═══════════════════════════════════════════════════════════════════════
 // ACCOUNT: permanent deletion
 // ═══════════════════════════════════════════════════════════════════════
 
@@ -1117,6 +1674,7 @@ exports.deleteAccount = onCall(
         db.recursiveDelete(db.doc(`likes_received/${uid}`)),
         db.recursiveDelete(db.doc(`views/${uid}`)),
         db.doc(`swipe_counts/${uid}`).delete(),
+        db.doc(`verification_attempts/${uid}`).delete(),
         db.doc(`pulse_counts/${uid}`).delete(),
       ]);
 
@@ -1213,31 +1771,43 @@ exports.getWhoLikedMe = onCall({invoker: "public"}, async (request) => {
   const [me, likesSnap] = await Promise.all([
     db.doc(`users/${uid}`).get(),
     db.collection(`likes_received/${uid}/from`)
-        .orderBy("at", "desc").limit(100).get(),
+        .orderBy("at", "desc").limit(300).get(),
   ]);
 
-  // Drop people the caller already swiped on or blocked.
-  const candidates = [];
-  for (const doc of likesSnap.docs) {
-    const [liked, passed, blocked] = await Promise.all([
+  // Everyone who liked the caller stays listed, even after the caller
+  // likes them back or passes; `status` says which. Only blocks hide them.
+  // Likes still waiting for an answer come first.
+  const pending = [];
+  const answered = [];
+  await Promise.all(likesSnap.docs.map(async (doc) => {
+    const [liked, superLiked, passed, blocked, matched] = await Promise.all([
       db.doc(`swipes/${uid}/liked/${doc.id}`).get(),
+      db.doc(`swipes/${uid}/superLiked/${doc.id}`).get(),
       db.doc(`swipes/${uid}/passed/${doc.id}`).get(),
       db.doc(`users/${uid}/blocked_users/${doc.id}`).get(),
+      db.doc(`matches/${uid}/users/${doc.id}`).get(),
     ]);
-    if (!liked.exists && !passed.exists && !blocked.exists) {
-      const d = doc.data();
-      candidates.push({
-        uid: doc.id,
-        superLike: d.superLike === true,
-        pulse: d.source === "pulse" ? {
-          reaction: PULSE_REACTIONS[d.reactionTag] || "",
-          question: d.question || "",
-          optionLabel: d.optionLabel || "",
-          take: d.take || "",
-        } : null,
-      });
-    }
-  }
+    if (blocked.exists) return;
+    const status = matched.exists ? "matched" :
+      (liked.exists || superLiked.exists) ? "liked" :
+      passed.exists ? "passed" : null;
+    const d = doc.data();
+    const entry = {
+      uid: doc.id,
+      at: d.at ? d.at.toMillis() : 0,
+      status,
+      superLike: d.superLike === true,
+      pulse: d.source === "pulse" ? {
+        reaction: PULSE_REACTIONS[d.reactionTag] || "",
+        question: d.question || "",
+        optionLabel: d.optionLabel || "",
+        take: d.take || "",
+      } : null,
+    };
+    (status ? answered : pending).push(entry);
+  }));
+  const newest = (a, b) => b.at - a.at;
+  const candidates = [...pending.sort(newest), ...answered.sort(newest)];
 
   // Free users see the first FREE_LIKES_PREVIEW people; for the rest they
   // only get a count, so a modified app can't reveal who they are.
@@ -1248,9 +1818,14 @@ exports.getWhoLikedMe = onCall({invoker: "public"}, async (request) => {
       visible.map((c) => db.doc(`users/${c.uid}`).get()),
   );
   const users = profiles
-      .map((p, i) => ({p, superLike: visible[i].superLike, pulse: visible[i].pulse}))
+      .map((p, i) => ({
+        p,
+        superLike: visible[i].superLike,
+        pulse: visible[i].pulse,
+        status: visible[i].status,
+      }))
       .filter(({p}) => p.exists && p.data().isBanned !== true)
-      .map(({p, superLike, pulse}) => {
+      .map(({p, superLike, pulse, status}) => {
         const d = p.data();
         return {
           uid: p.id,
@@ -1262,6 +1837,7 @@ exports.getWhoLikedMe = onCall({invoker: "public"}, async (request) => {
           location: d.location || "",
           superLike,
           pulse,
+          status,
         };
       });
   return {

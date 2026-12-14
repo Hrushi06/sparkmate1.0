@@ -21,15 +21,27 @@ class ReportScreen extends StatefulWidget {
 class _ReportScreenState extends State<ReportScreen> {
   String selectedReason = "Inappropriate photos";
   bool isLoading = false;
+  final _details = TextEditingController();
 
-  final reasons = [
+  /// Must match `REPORT_REASONS` in functions/index.js and firestore.rules.
+  static const childSafetyReason = "Underage or child safety";
+
+  final reasons = const [
+    childSafetyReason,
     "Inappropriate photos",
+    "Sexual or explicit messages",
+    "Harassment or threats",
+    "Scam or asking for money",
     "Fake profile",
-    "Harassment",
     "Spam",
-    "Underage user",
     "Other",
   ];
+
+  @override
+  void dispose() {
+    _details.dispose();
+    super.dispose();
+  }
 
   Future<void> blockUser() async {
     setState(() => isLoading = true);
@@ -60,22 +72,22 @@ class _ReportScreenState extends State<ReportScreen> {
   Future<void> reportUser() async {
     setState(() => isLoading = true);
     final uid = FirebaseAuth.instance.currentUser!.uid;
-    await FirebaseFirestore.instance
-        .collection("reports")
-        .add({
-      "reportedBy": uid,
-      "reportedUser": widget.reportedUserId,
-      "reason": selectedReason,
-      "timestamp": FieldValue.serverTimestamp(),
-    });
-    // The server records the block and removes the match, likes and chat.
     try {
+      // The onReportCreated function prioritises it for review.
+      await FirebaseFirestore.instance.collection("reports").add({
+        "reportedBy": uid,
+        "reportedUser": widget.reportedUserId,
+        "reason": selectedReason,
+        "details": _details.text.trim(),
+        "timestamp": FieldValue.serverTimestamp(),
+      });
+      // The server records the block and removes the match, likes and chat.
       await MatchService().blockUser(uid, widget.reportedUserId);
     } catch (e) {
       setState(() => isLoading = false);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text("Couldn't block user: $e")),
+          SnackBar(content: Text("Couldn't send the report: $e")),
         );
       }
       return;
@@ -112,17 +124,41 @@ class _ReportScreenState extends State<ReportScreen> {
                   fontSize: 18, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 16),
-            ...reasons.map(
-              (reason) => RadioListTile<String>(
-                title: Text(reason, style: TextStyle(color: AppColors.textPrimary(context))),
-                value: reason,
-                groupValue: selectedReason,
-                activeColor: AppColors.themePrimary(context),
-                onChanged: (v) =>
-                    setState(() => selectedReason = v!),
+            Expanded(
+              child: ListView(
+                children: [
+                  ...reasons.map(
+                    (reason) => RadioListTile<String>(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(reason, style: TextStyle(color: AppColors.textPrimary(context))),
+                      value: reason,
+                      groupValue: selectedReason,
+                      activeColor: AppColors.themePrimary(context),
+                      onChanged: (v) =>
+                          setState(() => selectedReason = v!),
+                    ),
+                  ),
+                  if (selectedReason == childSafetyReason)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Text(
+                        "Child safety reports are reviewed first. If a child is "
+                        "in immediate danger, call 112 or report at cybercrime.gov.in.",
+                        style: TextStyle(color: AppColors.textSecondary(context), fontSize: 13),
+                      ),
+                    ),
+                  TextField(
+                    controller: _details,
+                    maxLength: 500,
+                    maxLines: 3,
+                    decoration: const InputDecoration(
+                      hintText: "Anything else we should know? (optional)",
+                    ),
+                  ),
+                ],
               ),
             ),
-            const Spacer(),
+            const SizedBox(height: 12),
             Row(
               children: [
                 Expanded(

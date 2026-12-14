@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sounds are looked up by name (notification channels, push payloads,
+     the incoming-call screen), so resource shrinking must keep them. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@raw/spark_notify,@raw/spark_ring" />

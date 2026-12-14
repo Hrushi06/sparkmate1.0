@@ -2,9 +2,14 @@ import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'dart:io' show Platform;
+
 import 'package:flutter/material.dart';
+import 'package:sparkmate/services/profile_link_service.dart';
+import 'package:flutter/services.dart';
 import 'package:sparkmate/screens/call_screen.dart';
 import 'package:sparkmate/services/call_service.dart';
+import 'package:sparkmate/services/incoming_call_service.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -40,7 +45,11 @@ class MainScreen extends StatefulWidget {
 class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
   StreamSubscription? _incomingCallSub;
   static const _discoverIndex = 2;
-  int _currentIndex = _discoverIndex;
+  // Starts on the tab that was open last time this screen existed (it can be
+  // rebuilt while the app runs), so coming back never jumps to Discover.
+  int _currentIndex = MainScreen.selectedTab.value;
+
+  static const _appChannel = MethodChannel('sparkmate/app');
 
   final List<Widget> _screens = const [
     ProfileScreen(),
@@ -64,6 +73,9 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     MainScreen.requestedTab.addListener(_onTabRequested);
     _onTabRequested();
+    // A shared profile link (QR / message) that opened the app.
+    ProfileLinkService.pending.addListener(_openProfileLink);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _openProfileLink());
     _setOnline(true);
     _listenForCalls();
     // Ask for notifications first, then location, so the prompts never overlap.
@@ -78,6 +90,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     MainScreen.requestedTab.removeListener(_onTabRequested);
+    ProfileLinkService.pending.removeListener(_openProfileLink);
     _incomingCallSub?.cancel();
     _setOnline(false);
     super.dispose();
@@ -91,6 +104,12 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     }
     if (state == AppLifecycleState.paused || state == AppLifecycleState.detached) {
       _setOnline(false);
+    }
+  }
+
+  void _openProfileLink() {
+    if (mounted && ProfileLinkService.pending.value != null) {
+      ProfileLinkService.openPending(context);
     }
   }
 
@@ -144,16 +163,12 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
           continue;
         }
         if (!mounted) return;
-        Navigator.of(context).push(MaterialPageRoute(
-          builder: (_) => CallScreen.incoming(
-            callId: change.doc.id,
-            otherUserId: data['callerId'] as String? ?? '',
-            otherName: data['callerName'] as String? ?? 'Someone',
-            otherPhoto: data['callerPhoto'] as String?,
-          ),
-        ));
+        IncomingCallService.open(change.doc.id, data);
       }
     }, onError: (e) => debugPrint('Incoming call listener: $e'));
+    // A call answered on the native ringing screen while the app started.
+    IncomingCallService.requestPermissions();
+    IncomingCallService.resumePending();
   }
 
   static const _locationPromptKey = 'location_prompt_dismissed_at';
@@ -270,7 +285,14 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    // Back on the tabs themselves: leave the app running in the background
+    // (like Home) instead of closing it, so reopening lands on the same tab.
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _onRootBack();
+      },
+      child: Scaffold(
       body: IndexedStack(index: _currentIndex, children: _screens),
       bottomNavigationBar: Container(
         decoration: BoxDecoration(
@@ -290,7 +312,19 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
           ),
         ),
       ),
-    );
+    ));
+  }
+
+  Future<void> _onRootBack() async {
+    if (Platform.isAndroid) {
+      try {
+        await _appChannel.invokeMethod('moveTaskToBack');
+        return;
+      } catch (e) {
+        debugPrint('moveTaskToBack failed: $e');
+      }
+    }
+    await SystemNavigator.pop();
   }
 
   Widget _buildNavItem(int index, _Tab tab) {

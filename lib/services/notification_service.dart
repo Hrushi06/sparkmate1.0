@@ -9,6 +9,7 @@ import 'package:sparkmate/screens/main_screen.dart';
 import 'package:sparkmate/screens/chat_screen.dart';
 import 'package:sparkmate/screens/who_liked_you_screen.dart';
 import 'package:sparkmate/services/app_navigator.dart';
+import 'package:sparkmate/services/incoming_call_service.dart';
 import 'package:sparkmate/widgets/in_app_banner.dart';
 
 /// Push notifications.
@@ -159,6 +160,17 @@ class NotificationService {
             otherUserName: (data['matchedUserName'] as String?) ?? 'Your match',
           ),
         ));
+        break;
+      case 'call':
+        // Tapped "X is calling" (iOS, or Android without the call screen).
+        final callId = data['callId'] as String?;
+        if (callId == null) return;
+        FirebaseFirestore.instance.collection('calls').doc(callId).get().then((snap) {
+          final call = snap.data();
+          if (call != null && call['status'] == 'ringing') {
+            IncomingCallService.open(callId, call);
+          }
+        }).catchError((Object e) => debugPrint('Open call failed: $e'));
         break;
       case 'pulse':
         nav.popUntil((route) => route.isFirst);

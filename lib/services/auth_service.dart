@@ -1,9 +1,5 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:google_sign_in/google_sign_in.dart';
-import 'package:sign_in_with_apple/sign_in_with_apple.dart';
-import 'dart:io' show Platform;
-import 'package:flutter/services.dart' show PlatformException;
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:sparkmate/services/backend.dart';
 import 'package:sparkmate/services/notification_service.dart';
@@ -18,22 +14,73 @@ class AuthService {
 
   User? get currentUser => _auth.currentUser;
 
-  Future<UserCredential> signIn(String email, String password) =>
-      _auth.signInWithEmailAndPassword(email: email, password: password);
+  // ── Phone number + password + OTP ───────────────────────────────────
+  //
+  // Accounts are phone accounts: the number is verified once by SMS code
+  // (Firebase Phone Auth). Firebase has no "phone + password" login, so the
+  // password is stored on a linked email/password login whose address is
+  // made from the number ([emailForPhone]); it is never shown or mailed.
 
-  Future<UserCredential> signUp(String email, String password) =>
-      _auth.createUserWithEmailAndPassword(email: email, password: password);
+  static const _phoneEmailDomain = 'phone.sparkmate.app';
+
+  /// "+919876543210" → "919876543210@phone.sparkmate.app".
+  static String emailForPhone(String e164) =>
+      '${e164.replaceAll(RegExp(r'[^0-9]'), '')}@$_phoneEmailDomain';
+
+  /// True for the made-up addresses above (not a real inbox).
+  static bool isPhoneEmail(String? email) =>
+      email != null && email.endsWith('@$_phoneEmailDomain');
+
+  /// Log in with number and password.
+  Future<UserCredential> signInWithPhonePassword(String e164, String password) =>
+      _auth.signInWithEmailAndPassword(email: emailForPhone(e164), password: password);
+
+  /// Sends (or re-sends) the SMS code. [onAutoVerified] fires on Android
+  /// when the code is read from the SMS automatically.
+  Future<void> sendOtp({
+    required String e164,
+    required void Function(String verificationId, int? resendToken) onCodeSent,
+    required void Function(PhoneAuthCredential credential) onAutoVerified,
+    required void Function(FirebaseAuthException e) onFailed,
+    int? resendToken,
+  }) =>
+      _auth.verifyPhoneNumber(
+        phoneNumber: e164,
+        forceResendingToken: resendToken,
+        timeout: const Duration(seconds: 60),
+        verificationCompleted: onAutoVerified,
+        verificationFailed: onFailed,
+        codeSent: onCodeSent,
+        codeAutoRetrievalTimeout: (_) {},
+      );
+
+  static PhoneAuthCredential otpCredential(String verificationId, String code) =>
+      PhoneAuthProvider.credential(verificationId: verificationId, smsCode: code);
+
+  /// Signs in with a verified SMS code.
+  Future<UserCredential> signInWithOtp(PhoneAuthCredential credential) =>
+      _auth.signInWithCredential(credential);
+
+  /// Sets (or replaces) the password of the signed-in phone account.
+  Future<void> setPassword(String e164, String password) async {
+    final user = _auth.currentUser!;
+    final hasPassword = user.providerData.any((p) => p.providerId == 'password');
+    if (hasPassword) {
+      await user.updatePassword(password);
+    } else {
+      await user.linkWithCredential(
+          EmailAuthProvider.credential(email: emailForPhone(e164), password: password));
+    }
+  }
+
+  /// Whether the signed-in account already finished signing up (has a
+  /// password), as opposed to one made just now by an SMS code.
+  bool get currentHasPassword =>
+      _auth.currentUser?.providerData.any((p) => p.providerId == 'password') ?? false;
 
   Future<void> signOut() async {
     // Stop this phone getting the account's notifications.
     await NotificationService.detachDevice();
-    // Sign out from Google too if signed in via Google
-    try {
-      final googleSignIn = GoogleSignIn();
-      if (await googleSignIn.isSignedIn()) {
-        await googleSignIn.signOut();
-      }
-    } catch (_) {}
     await RevenueCatService.logout();
     PulseService.clear();
     await _auth.signOut();
@@ -69,100 +116,6 @@ class AuthService {
       }
       rethrow;
     }
-  }
-
-  // ── Google Sign-In ──────────────────────────────────────────────────
-  Future<UserCredential?> signInWithGoogle() async {
-    try {
-      // Force account chooser to appear every time
-      final googleSignIn = GoogleSignIn(scopes: ['email', 'profile']);
-      await googleSignIn.signOut();
-
-      // Trigger the Google Sign-In flow
-      final GoogleSignInAccount? googleUser = await googleSignIn.signIn();
-
-      // User cancelled the sign-in
-      if (googleUser == null) return null;
-
-      // Obtain the auth details from the Google request
-      final GoogleSignInAuthentication googleAuth =
-          await googleUser.authentication;
-
-      // Create a new credential for Firebase
-      final credential = GoogleAuthProvider.credential(
-        accessToken: googleAuth.accessToken,
-        idToken: googleAuth.idToken,
-      );
-
-      // Sign in to Firebase with the Google credential
-      final userCredential = await _auth.signInWithCredential(credential);
-
-      // If this is a new user, create their Firestore document
-      final user = userCredential.user!;
-      final docRef = _db.collection('users').doc(user.uid);
-      final doc = await docRef.get();
-
-      if (!doc.exists) {
-        await docRef.collection('private').doc('info').set(
-            {'email': user.email ?? ''}, SetOptions(merge: true));
-        await docRef.set({
-          'uid': user.uid,
-          'createdAt': FieldValue.serverTimestamp(),
-          'authProvider': 'google',
-          // Deliberately NOT setting name/age so ProfileSetupScreen is triggered.
-        }, SetOptions(merge: true));
-      }
-
-      return userCredential;
-    } on PlatformException catch (e) {
-      // Common cause: SHA-1 fingerprint not added to Firebase Console
-      throw Exception(
-        'Google Sign-In failed (${e.code}). '
-        'Make sure your SHA-1 fingerprint is added in Firebase Console > '
-        'Project Settings > Your Android App.',
-      );
-    } on FirebaseAuthException catch (e) {
-      throw Exception('Firebase error: ${e.message}');
-    }
-  }
-
-
-  // ── Apple Sign-In ───────────────────────────────────────────────────
-  Future<UserCredential?> signInWithApple() async {
-    if (!Platform.isIOS && !Platform.isMacOS) {
-      throw UnsupportedError('Apple Sign-In is only supported on iOS/macOS');
-    }
-
-    final appleCredential = await SignInWithApple.getAppleIDCredential(
-      scopes: [
-        AppleIDAuthorizationScopes.email,
-        AppleIDAuthorizationScopes.fullName,
-      ],
-    );
-
-    final oauthCredential = OAuthProvider('apple.com').credential(
-      idToken: appleCredential.identityToken,
-      accessToken: appleCredential.authorizationCode,
-    );
-
-    final userCredential = await _auth.signInWithCredential(oauthCredential);
-
-    // If this is a new user, create their Firestore document
-    final user = userCredential.user!;
-    final docRef = _db.collection('users').doc(user.uid);
-    final doc = await docRef.get();
-
-    if (!doc.exists) {
-      await docRef.collection('private').doc('info').set(
-          {'email': user.email ?? ''}, SetOptions(merge: true));
-      await docRef.set({
-        'uid': user.uid,
-          'createdAt': FieldValue.serverTimestamp(),
-        'authProvider': 'apple',
-      }, SetOptions(merge: true));
-    }
-
-    return userCredential;
   }
 
   Future<bool> hasProfile(String uid) async {

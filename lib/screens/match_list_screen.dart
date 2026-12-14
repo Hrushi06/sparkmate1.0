@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:sparkmate/services/chat_prefs_service.dart';
 import 'package:sparkmate/services/chat_service.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -8,30 +10,39 @@ import 'package:sparkmate/theme/app_type.dart';
 import 'chat_screen.dart';
 
 class MatchListScreen extends StatelessWidget {
-  const MatchListScreen({super.key});
+  const MatchListScreen({super.key, this.archivedOnly = false});
+
+  /// The "Archived" screen: only the chats you archived.
+  final bool archivedOnly;
 
   @override
   Widget build(BuildContext context) {
     final uid = FirebaseAuth.instance.currentUser!.uid;
 
-    return Scaffold(
-      backgroundColor: AppColors.background(context),
-      body: SafeArea(
-        bottom: false,
-        child: StreamBuilder<QuerySnapshot>(
-          stream: FirebaseFirestore.instance
-              .collection('matches')
-              .doc(uid)
-              .collection('users')
-              .orderBy('matchedAt', descending: true)
-              .snapshots(),
-          builder: (context, snapshot) {
+    final body = StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance
+          .collection('matches')
+          .doc(uid)
+          .collection('users')
+          .orderBy('matchedAt', descending: true)
+          .snapshots(),
+      builder: (context, snapshot) {
+        return StreamBuilder<Set<String>>(
+          stream: ChatPrefsService.archived(),
+          builder: (context, archivedSnap) {
             final waiting = snapshot.connectionState == ConnectionState.waiting;
-            final docs = snapshot.data?.docs ?? [];
+            final all = snapshot.data?.docs ?? [];
+            final archived = archivedSnap.data ?? const <String>{};
+            final docs = all
+                .where((d) => archived.contains(d.id) == archivedOnly)
+                .toList();
+            final archivedCount = all.where((d) => archived.contains(d.id)).length;
 
             return CustomScrollView(
               slivers: [
-                SliverToBoxAdapter(child: _Header(matchCount: docs.length)),
+                if (!archivedOnly) SliverToBoxAdapter(child: _Header(matchCount: all.length)),
+                if (!archivedOnly && archivedCount > 0)
+                  SliverToBoxAdapter(child: _ArchivedRow(count: archivedCount)),
                 if (waiting)
                   SliverFillRemaining(
                     hasScrollBody: false,
@@ -40,20 +51,131 @@ class MatchListScreen extends StatelessWidget {
                     ),
                   )
                 else if (docs.isEmpty)
-                  const SliverFillRemaining(hasScrollBody: false, child: _EmptyState())
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: archivedOnly
+                        ? const _EmptyArchived()
+                        : all.isEmpty
+                            ? const _EmptyState()
+                            : const _AllArchived(),
+                  )
                 else
                   SliverPadding(
                     padding: const EdgeInsets.only(bottom: 24),
                     sliver: SliverList.builder(
                       itemCount: docs.length,
-                      itemBuilder: (context, index) =>
-                          _MatchTile(matchUserId: docs[index].id, currentUid: uid),
+                      itemBuilder: (context, index) => _MatchTile(
+                        key: ValueKey(docs[index].id),
+                        matchUserId: docs[index].id,
+                        currentUid: uid,
+                        archived: archivedOnly,
+                      ),
                     ),
                   ),
               ],
             );
           },
+        );
+      },
+    );
+
+    if (archivedOnly) {
+      return Scaffold(
+        backgroundColor: AppColors.background(context),
+        appBar: AppBar(
+          title: Text('Archived chats', style: AppType.serif(context, size: 22)),
+          backgroundColor: AppColors.background(context),
+          surfaceTintColor: Colors.transparent,
+          foregroundColor: AppColors.textPrimary(context),
+          elevation: 0,
         ),
+        body: body,
+      );
+    }
+    return Scaffold(
+      backgroundColor: AppColors.background(context),
+      body: SafeArea(bottom: false, child: body),
+    );
+  }
+}
+
+/// "Archived · 3" at the top of Messages; opens the archived list.
+class _ArchivedRow extends StatelessWidget {
+  const _ArchivedRow({required this.count});
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: () => Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const MatchListScreen(archivedOnly: true)),
+      ),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: AppColors.divider(context))),
+        ),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 54,
+              child: Icon(Icons.archive_outlined, color: AppColors.textSecondary(context), size: 24),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Text('Archived',
+                  style: AppType.sans(context, size: 15, weight: FontWeight.w600)),
+            ),
+            Text('$count',
+                style: AppType.sans(context, size: 13.5, color: AppColors.textSecondary(context))),
+            const SizedBox(width: 4),
+            Icon(Icons.chevron_right_rounded, color: AppColors.textTertiary(context)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AllArchived extends StatelessWidget {
+  const _AllArchived();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.all(32),
+      child: Center(
+        child: Text(
+          "All your chats are archived.",
+          textAlign: TextAlign.center,
+          style: AppType.sans(context, size: 14, color: AppColors.textSecondary(context)),
+        ),
+      ),
+    );
+  }
+}
+
+class _EmptyArchived extends StatelessWidget {
+  const _EmptyArchived();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.all(32),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(Icons.archive_outlined, size: 48, color: AppColors.textTertiary(context)),
+          const SizedBox(height: 14),
+          Text("No archived chats", style: AppType.serif(context, size: 24)),
+          const SizedBox(height: 6),
+          Text(
+            "Hold a chat in Messages to archive it. Archived chats stay quiet: no notifications.",
+            textAlign: TextAlign.center,
+            style: AppType.sans(context, size: 13.5, color: AppColors.textSecondary(context), height: 1.5),
+          ),
+        ],
       ),
     );
   }
@@ -75,7 +197,7 @@ class _Header extends StatelessWidget {
           Text(
             matchCount == 0
                 ? "Your matches will appear here"
-                : "$matchCount ${matchCount == 1 ? 'match' : 'matches'} · a dot means it's your turn",
+                : "$matchCount ${matchCount == 1 ? 'match' : 'matches'} · a dot means a new message",
             style: AppType.sans(context, size: 13, color: AppColors.textSecondary(context)),
           ),
         ],
@@ -123,8 +245,67 @@ class _EmptyState extends StatelessWidget {
 class _MatchTile extends StatelessWidget {
   final String matchUserId;
   final String currentUid;
+  final bool archived;
 
-  const _MatchTile({required this.matchUserId, required this.currentUid});
+  const _MatchTile({
+    super.key,
+    required this.matchUserId,
+    required this.currentUid,
+    this.archived = false,
+  });
+
+  /// Hold a chat: archive it (or bring it back from the archive).
+  void _showOptions(BuildContext context, String name) {
+    HapticFeedback.mediumImpact();
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.surface(context),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (sheet) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+                child: Text(name, style: AppType.serif(context, size: 20)),
+              ),
+              ListTile(
+                leading: Icon(archived ? Icons.unarchive_outlined : Icons.archive_outlined,
+                    color: AppColors.textPrimary(context)),
+                title: Text(archived ? 'Unarchive chat' : 'Archive chat'),
+                subtitle: Text(archived
+                    ? 'Move it back to Messages'
+                    : 'Hide it from Messages and mute its notifications'),
+                onTap: () {
+                  Navigator.pop(sheet);
+                  _setArchived(context, name, !archived);
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _setArchived(BuildContext context, String name, bool value) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ChatPrefsService.setArchived(matchUserId, value);
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(SnackBar(
+        content: Text(value ? 'Chat with $name archived' : 'Chat with $name unarchived'),
+        action: SnackBarAction(
+          label: 'Undo',
+          onPressed: () => ChatPrefsService.setArchived(matchUserId, !value),
+        ),
+      ));
+    } catch (_) {
+      messenger.showSnackBar(const SnackBar(content: Text("Couldn't update the chat. Try again.")));
+    }
+  }
 
   static String _timeLabel(Timestamp? ts) {
     if (ts == null) return "";
@@ -170,7 +351,7 @@ class _MatchTile extends StatelessWidget {
           builder: (context, msgSnapshot) {
             String preview = "It's a match. Say hello!";
             String time = "";
-            bool yourTurn = false;
+            bool unread = false;
             bool isNew = true;
 
             if (msgSnapshot.hasData && msgSnapshot.data!.docs.isNotEmpty) {
@@ -180,13 +361,16 @@ class _MatchTile extends StatelessWidget {
               preview = text.isEmpty ? 'Sent an attachment' : text;
               if (fromMe) preview = "You: $preview";
               time = _timeLabel(msg['timestamp'] as Timestamp?);
-              yourTurn = !fromMe;
+              // Highlighted only until you open the chat: ChatScreen marks
+              // their messages seen, and this stream updates live.
+              unread = !fromMe && msg['seen'] != true;
               isNew = false;
             }
 
-            final highlight = yourTurn || isNew;
+            final highlight = unread || isNew;
 
             return InkWell(
+              onLongPress: () => _showOptions(context, name),
               onTap: () {
                 Navigator.push(
                   context,
@@ -255,7 +439,7 @@ class _MatchTile extends StatelessWidget {
                             style: AppType.sans(
                               context,
                               size: 13.5,
-                              weight: highlight ? FontWeight.w500 : FontWeight.w400,
+                              weight: highlight ? FontWeight.w600 : FontWeight.w400,
                               color: highlight
                                   ? AppColors.textPrimary(context)
                                   : AppColors.textSecondary(context),
@@ -264,10 +448,10 @@ class _MatchTile extends StatelessWidget {
                         ],
                       ),
                     ),
-                    if (yourTurn) ...[
+                    if (unread) ...[
                       const SizedBox(width: 10),
                       Semantics(
-                        label: "Your turn to reply",
+                        label: "Unread message",
                         child: Container(
                           width: 9,
                           height: 9,

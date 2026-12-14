@@ -11,7 +11,7 @@ import 'package:firebase_storage/firebase_storage.dart';
 /// fields (`lastMessage*`) and its own `typing_<uid>` flag.
 ///
 /// Message document:
-///   senderId, type ('text' | 'image' | 'voice'), text, timestamp, seen,
+///   senderId, type ('text' | 'image' | 'voice' | 'music' | 'call'), text, timestamp, seen,
 ///   imageUrl?, audioUrl?, durationMs?, replyTo?, reactions? {uid: emoji}
 class ChatService {
   ChatService(this.myUid, this.otherUid);
@@ -52,10 +52,10 @@ class ChatService {
   Future<void> sendText(String text, {Map<String, dynamic>? replyTo}) =>
       _send({'type': 'text', 'text': text}, preview: text, replyTo: replyTo);
 
-  Future<void> sendImage(File file, {Map<String, dynamic>? replyTo}) async {
+  Future<void> sendImage(File file, {String caption = '', Map<String, dynamic>? replyTo}) async {
     final url = await _upload(file, 'jpg', 'image/jpeg');
-    await _send({'type': 'image', 'text': '', 'imageUrl': url},
-        preview: '📷 Photo', replyTo: replyTo);
+    await _send({'type': 'image', 'text': caption, 'imageUrl': url},
+        preview: caption.isEmpty ? '📷 Photo' : '📷 $caption', replyTo: replyTo);
   }
 
   Future<void> sendVoice(File file, Duration duration,
@@ -166,6 +166,10 @@ class ChatService {
         return '📷 Photo';
       case 'voice':
         return '🎤 Voice message';
+      case 'call':
+        return (data['text'] as String?) ?? '📞 Voice call';
+      case 'music':
+        return '🎧 ${data['trackTitle'] ?? 'A song'}';
       default:
         return (data['text'] as String?) ?? '';
     }

@@ -4,7 +4,10 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:sparkmate/services/call_service.dart';
+import 'package:sparkmate/services/incoming_call_service.dart';
+import 'package:sparkmate/services/sound_service.dart';
 import 'package:sparkmate/theme/app_colors.dart';
 import 'package:sparkmate/theme/app_type.dart';
 
@@ -16,7 +19,8 @@ class CallScreen extends StatefulWidget {
     required this.otherUserId,
     required this.otherName,
     this.otherPhoto,
-  })  : incomingCallId = null;
+  })  : incomingCallId = null,
+        autoAccept = false;
 
   const CallScreen.incoming({
     super.key,
@@ -24,12 +28,16 @@ class CallScreen extends StatefulWidget {
     required this.otherUserId,
     required this.otherName,
     this.otherPhoto,
+    this.autoAccept = false,
   }) : incomingCallId = callId;
 
   final String otherUserId;
   final String otherName;
   final String? otherPhoto;
   final String? incomingCallId;
+
+  /// Answer straight away (accepted from the native incoming-call screen).
+  final bool autoAccept;
 
   /// Calls currently on screen, so an incoming call isn't shown twice.
   static final Set<String> activeCallIds = {};
@@ -39,10 +47,11 @@ class CallScreen extends StatefulWidget {
   State<CallScreen> createState() => _CallScreenState();
 }
 
-class _CallScreenState extends State<CallScreen> {
+class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
   late final CallService _call;
   bool get _incoming => widget.incomingCallId != null;
   bool _closing = false;
+  Timer? _buzz;
 
   @override
   void initState() {
@@ -50,15 +59,88 @@ class _CallScreenState extends State<CallScreen> {
     CallScreen.inCall = true;
     final uid = FirebaseAuth.instance.currentUser!.uid;
     _call = CallService(myUid: uid)..addListener(_onChange);
+    WidgetsBinding.instance.addObserver(this);
     if (_incoming) {
-      CallScreen.activeCallIds.add(widget.incomingCallId!);
-      _call.watchIncoming(widget.incomingCallId!);
+      final id = widget.incomingCallId!;
+      CallScreen.activeCallIds.add(id);
+      _call.watchIncoming(id);
+      IncomingCallService.acceptRequest.addListener(_onAcceptRequest);
+      IncomingCallService.declineRequest.addListener(_onDeclineRequest);
+      if (widget.autoAccept) {
+        _accept();
+      } else {
+        _updateSound();
+      }
     } else {
       _startOutgoing(uid);
     }
   }
 
+  // ── Ringing sounds ──────────────────────────────────────────────────
+
+  /// Caller hears a ringback tone while it rings; the callee hears the
+  /// ringtone and feels a buzz (only while the app is on screen: in the
+  /// background the native call screen rings instead).
+  void _updateSound() {
+    final phase = _call.phase;
+    final foreground =
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed ||
+            WidgetsBinding.instance.lifecycleState == null;
+    if (!_incoming && (phase == CallPhase.calling || phase == CallPhase.idle)) {
+      SoundService.startRingback();
+    } else if (_incoming && phase == CallPhase.ringing && foreground) {
+      SoundService.startRingtone();
+      _buzz ??= Timer.periodic(const Duration(milliseconds: 1200), (_) {
+        HapticFeedback.heavyImpact();
+      });
+    } else {
+      _stopSound();
+    }
+  }
+
+  void _stopSound() {
+    _buzz?.cancel();
+    _buzz = null;
+    SoundService.stopLoop();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (_incoming && _call.phase == CallPhase.ringing) {
+      if (state == AppLifecycleState.resumed) {
+        _updateSound();
+      } else {
+        _stopSound();
+      }
+    }
+  }
+
+  void _onAcceptRequest() {
+    if (IncomingCallService.acceptRequest.value != widget.incomingCallId) return;
+    IncomingCallService.acceptRequest.value = null;
+    _accept();
+  }
+
+  void _onDeclineRequest() {
+    if (IncomingCallService.declineRequest.value != widget.incomingCallId) return;
+    IncomingCallService.declineRequest.value = null;
+    _decline();
+  }
+
+  Future<void> _accept() async {
+    _stopSound();
+    IncomingCallService.dismiss(widget.incomingCallId!);
+    await _call.accept();
+  }
+
+  Future<void> _decline() async {
+    _stopSound();
+    IncomingCallService.dismiss(widget.incomingCallId!);
+    await _call.decline();
+  }
+
   Future<void> _startOutgoing(String uid) async {
+    _updateSound();
     final me = await FirebaseFirestore.instance.collection('users').doc(uid).get();
     final data = me.data() ?? {};
     await _call.startCall(
@@ -70,6 +152,7 @@ class _CallScreenState extends State<CallScreen> {
 
   void _onChange() {
     if (!mounted) return;
+    _updateSound();
     setState(() {});
     if (_call.phase == CallPhase.ended && !_closing) {
       _closing = true;
@@ -83,7 +166,14 @@ class _CallScreenState extends State<CallScreen> {
   @override
   void dispose() {
     CallScreen.inCall = false;
-    if (_incoming) CallScreen.activeCallIds.remove(widget.incomingCallId);
+    WidgetsBinding.instance.removeObserver(this);
+    _stopSound();
+    if (_incoming) {
+      CallScreen.activeCallIds.remove(widget.incomingCallId);
+      IncomingCallService.acceptRequest.removeListener(_onAcceptRequest);
+      IncomingCallService.declineRequest.removeListener(_onDeclineRequest);
+      IncomingCallService.dismiss(widget.incomingCallId!);
+    }
     _call.removeListener(_onChange);
     _call.dispose();
     super.dispose();
@@ -198,13 +288,13 @@ class _CallScreenState extends State<CallScreen> {
           icon: Icons.call_end_rounded,
           label: 'Decline',
           color: AppColors.error,
-          onTap: _call.decline,
+          onTap: _decline,
         ),
         _roundButton(
           icon: Icons.call_rounded,
           label: 'Accept',
           color: AppColors.success,
-          onTap: _call.accept,
+          onTap: _accept,
         ),
       ],
     );

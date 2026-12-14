@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:sparkmate/screens/profile_edit_screen.dart';
+// ignore: unused_import
 import 'package:sparkmate/screens/verification_screen.dart';
 import 'package:sparkmate/screens/photo_manager_screen.dart';
 import 'package:sparkmate/screens/settings_screen.dart';
@@ -14,6 +15,7 @@ import 'package:sparkmate/services/pulse_service.dart';
 import 'package:sparkmate/widgets/pulse_widgets.dart';
 import 'package:sparkmate/utils/profile_completion.dart';
 import 'package:sparkmate/data/premium_features.dart';
+import 'package:sparkmate/widgets/profile_share_sheet.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -120,8 +122,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ],
             _buildPremiumCard(),
             const SizedBox(height: 12),
-            _buildMenu(),
-            const SizedBox(height: 12),
+            // Verification menu hidden until selfie verification returns.
             _buildAboutCard(),
             const SizedBox(height: 12),
             _buildPinnedPulsesCard(),
@@ -186,18 +187,38 @@ class _ProfileScreenState extends State<ProfileScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text.rich(
-                    TextSpan(children: [
-                      TextSpan(text: name, style: AppType.serif(context, size: 28, height: 1.05)),
-                      if (age.isNotEmpty && age != "0")
-                        TextSpan(
-                          text: ", $age",
-                          style: AppType.serif(context,
-                              size: 28, italic: true, color: AppColors.textSecondary(context), height: 1.05),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Flexible(
+                        child: Text.rich(
+                          TextSpan(children: [
+                            TextSpan(text: name, style: AppType.serif(context, size: 28, height: 1.05)),
+                            if (age.isNotEmpty && age != "0")
+                              TextSpan(
+                                text: ", $age",
+                                style: AppType.serif(context,
+                                    size: 28, italic: true, color: AppColors.textSecondary(context), height: 1.05),
+                              ),
+                          ]),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                    ]),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(width: 6),
+                      IconButton(
+                        tooltip: "Share profile",
+                        visualDensity: VisualDensity.compact,
+                        style: IconButton.styleFrom(backgroundColor: AppColors.surfaceAlt(context)),
+                        icon: Icon(Icons.ios_share_rounded, size: 19, color: AppColors.textPrimary(context)),
+                        onPressed: () => showProfileShareSheet(
+                          context,
+                          uid: uid,
+                          name: _str("name").isEmpty ? "Me" : _str("name"),
+                          photoUrl: photo,
+                        ),
+                      ),
+                    ],
                   ),
                   if (subtitle.isNotEmpty) ...[
                     const SizedBox(height: 6),
@@ -206,14 +227,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         overflow: TextOverflow.ellipsis,
                         style: AppType.sans(context, size: 13, color: AppColors.textSecondary(context))),
                   ],
+                  // Selfie verification is paused until a later update: show
+                  // the badge only to users already verified.
+                  if (verified) ...[
                   const SizedBox(height: 10),
                   GestureDetector(
-                    onTap: verified ? null : () => _push(const VerificationScreen()),
+                    onTap: null,
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                       decoration: BoxDecoration(
                         color: verified
-                            ? AppColors.secondaryLight
+                            ? AppColors.surfaceAlt(context)
                             : AppColors.themePrimaryLight(context),
                         borderRadius: BorderRadius.circular(999),
                       ),
@@ -223,7 +247,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           Icon(
                             verified ? Icons.verified_rounded : Icons.shield_outlined,
                             size: 14,
-                            color: verified ? AppColors.secondary : AppColors.themePrimary(context),
+                            color: verified ? AppColors.textSecondary(context) : AppColors.themePrimary(context),
                           ),
                           const SizedBox(width: 5),
                           Text(
@@ -231,12 +255,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             style: AppType.sans(context,
                                 size: 12,
                                 weight: FontWeight.w600,
-                                color: verified ? AppColors.secondary : AppColors.themePrimary(context)),
+                                color: verified ? AppColors.textSecondary(context) : AppColors.themePrimary(context)),
                           ),
                         ],
                       ),
                     ),
                   ),
+                  ],
                 ],
               ),
             ),
@@ -563,6 +588,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  // ignore: unused_element
   Widget _buildMenu() {
     Widget row(IconData icon, String label, String hint, VoidCallback onTap, {bool last = false}) {
       return InkWell(

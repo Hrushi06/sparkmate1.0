@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:sparkmate/services/auth_service.dart';
 import 'package:sparkmate/data/app_info.dart';
 import 'package:sparkmate/theme/app_colors.dart';
 import 'package:sparkmate/theme/app_type.dart';
@@ -70,7 +71,8 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
         "category": _category,
         "message": text,
         "contactOk": _contactOk,
-        if (_contactOk && user.email != null) "email": user.email,
+        if (_contactOk && user.email != null && !AuthService.isPhoneEmail(user.email)) "email": user.email,
+        if (_contactOk && user.phoneNumber != null) "phone": user.phoneNumber,
         "platform": _platform,
         "appVersion": "${AppInfo.version}+${AppInfo.build}",
         "createdAt": FieldValue.serverTimestamp(),
@@ -189,7 +191,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
               contentPadding: EdgeInsets.zero,
               value: _contactOk,
               onChanged: (v) => setState(() => _contactOk = v),
-              title: Text("You can reply to me by email", style: AppType.sans(context, size: 14.5, weight: FontWeight.w500)),
+              title: Text("You can contact me about this", style: AppType.sans(context, size: 14.5, weight: FontWeight.w500)),
               subtitle: Text("We'll only use it for this message.",
                   style: AppType.sans(context, size: 12.5, color: AppColors.textSecondary(context))),
             ),

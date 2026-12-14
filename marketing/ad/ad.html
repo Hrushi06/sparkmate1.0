@@ -1,0 +1,573 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sparkmate · 9s launch ad (1080×1920)</title>
+<!--
+  Sparkmate 9-second vertical ad. Every frame is a pure function of time: window.seek(t).
+  Render: node --experimental-websocket render.mjs ad.html <framesDir> 30 9
+  Real photos: drop consented model photos into ./photos/ named ananya.jpg, arjun.jpg,
+  meera.jpg, kabir.jpg and they replace the illustrated portraits automatically.
+-->
+<style>
+:root {
+  --serif: "Iowan Old Style", Georgia, serif;
+  --sans: "Avenir Next", "Helvetica Neue", Helvetica, sans-serif;
+  --coralA: #FF8F6E; --coralB: #E5426B; --cream: #F5F0E8;
+  --paper: #F4F4F4; --card: #FFFFFF; --line: #E2E2E2; --ink: #111111; --ink2: #5E5E5E; --ink3: #9B9B9B;
+  --gold: #D9A441;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 1080px; height: 1920px; overflow: hidden; background: #000; }
+#stage { position: relative; width: 1080px; height: 1920px; overflow: hidden; font-family: var(--sans); -webkit-font-smoothing: antialiased; }
+.layer { position: absolute; inset: 0; overflow: hidden; }
+.abs { position: absolute; }
+.center-x { left: 0; right: 0; text-align: center; }
+.mask { overflow: hidden; }
+.mask > span { display: inline-block; will-change: transform; }
+
+/* ---------- photo slots: real photo on top, illustration underneath as fallback ---------- */
+.ph { position: absolute; inset: 0; background-size: cover, cover; background-position: center 30%, center 30%; }
+
+/* ---------- grain ---------- */
+#grain { position: absolute; inset: -200px; pointer-events: none; opacity: .075; mix-blend-mode: overlay; z-index: 100;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='300' height='300'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"); }
+#vignette { position: absolute; inset: 0; pointer-events: none; z-index: 99; background: radial-gradient(ellipse 85% 70% at 50% 48%, transparent 55%, rgba(0,0,0,.28) 100%); }
+
+/* ---------- SCENE 1 · hook ---------- */
+#s1 { background: radial-gradient(ellipse 80% 60% at 50% 45%, #1b1b1b 0%, #0a0a0a 70%); }
+.hcard { position: absolute; left: 190px; top: 500px; width: 700px; height: 980px; border-radius: 48px; overflow: hidden; transform-origin: 50% 80%;
+  box-shadow: 0 40px 80px -30px rgba(0,0,0,.8); background: #222; }
+.hcard .ph { filter: grayscale(1) brightness(.75) contrast(1.05); }
+.hcard::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 55%, rgba(0,0,0,.75)); }
+.hcard b { position: absolute; left: 44px; bottom: 44px; z-index: 2; font: italic 400 64px var(--serif); color: #fff; }
+#hookCards { position: absolute; inset: 0; opacity: .5; }
+.sw { position: absolute; left: 88px; font: 800 176px/1 var(--sans); letter-spacing: -.035em; color: #fff; transform-origin: 0 60%; text-shadow: 0 10px 40px rgba(0,0,0,.6); }
+#still { position: absolute; left: 92px; top: 1110px; font: italic 400 132px/1 var(--serif); color: #fff; letter-spacing: -.01em; text-shadow: 0 10px 40px rgba(0,0,0,.6); }
+#still em { font-style: italic; color: rgba(255,255,255,.55); }
+
+/* ---------- SCENE 2 · the spark ---------- */
+#arrowFly { position: absolute; left: 0; top: 0; width: 560px; height: 64px; transform-origin: 50% 50%; z-index: 30; filter: drop-shadow(0 0 18px rgba(255,180,150,.9)); }
+#trail { position: absolute; left: 0; top: 0; height: 12px; border-radius: 6px; transform-origin: 100% 50%; z-index: 29;
+  background: linear-gradient(90deg, rgba(255,143,110,0), rgba(255,143,110,.85) 55%, #FFE7DA); box-shadow: 0 0 34px 10px rgba(255,110,100,.55); }
+#flash { position: absolute; inset: 0; background: radial-gradient(circle at 50% 50%, #fff, rgba(255,230,220,.6) 60%, rgba(255,200,190,0)); opacity: 0; z-index: 40; pointer-events: none; }
+
+/* ---------- SCENE 3 · product ---------- */
+#s3 { background: linear-gradient(165deg, #FF9B78 0%, #F06A6B 52%, #E5426B 100%); }
+#s3glow { position: absolute; left: -200px; top: 200px; width: 1480px; height: 1480px; border-radius: 50%; background: radial-gradient(circle, rgba(255,255,255,.34), rgba(255,255,255,0) 62%); }
+.h3 { position: absolute; left: 0; right: 0; top: 268px; height: 170px; text-align: center; font: italic 400 124px/1.25 var(--serif); color: #fff; letter-spacing: -.015em; text-shadow: 0 12px 40px rgba(140,20,40,.25); }
+.spk { position: absolute; width: 40px; height: 40px; margin: -20px 0 0 -20px; }
+#phone { position: absolute; left: 252px; top: 520px; width: 576px; height: 1180px; border-radius: 96px; background: #0c0c0c; padding: 14px; transform-origin: 50% 50%;
+  box-shadow: inset 0 0 0 2px #3a3a3a, inset 0 0 0 5px #111, 0 60px 120px -30px rgba(90,10,30,.6), 0 30px 60px -20px rgba(0,0,0,.35); }
+#scrWrap { position: relative; width: 548px; height: 1152px; border-radius: 84px; overflow: hidden; background: var(--paper); }
+#scr { position: absolute; left: 0; top: 0; width: 375px; height: 788px; transform-origin: 0 0; transform: scale(1.46133); color: var(--ink); font-family: var(--sans); background: var(--paper); }
+.island { position: absolute; top: 11px; left: 50%; transform: translateX(-50%); width: 112px; height: 32px; background: #000; border-radius: 20px; z-index: 50; }
+.status { height: 52px; display: flex; justify-content: space-between; align-items: center; padding: 6px 30px 0 34px; font-size: 15px; font-weight: 600; }
+.sb { display: flex; gap: 3px; align-items: flex-end; }
+.sb i { width: 3px; background: currentColor; border-radius: 1px; }
+.sb i:nth-child(1) { height: 5px; } .sb i:nth-child(2) { height: 8px; } .sb i:nth-child(3) { height: 11px; }
+.sb b { width: 23px; height: 11px; border: 1.5px solid currentColor; border-radius: 3px; margin-left: 6px; position: relative; }
+.sb b::after { content: ""; position: absolute; inset: 1.5px; right: 5px; background: currentColor; border-radius: 1px; }
+.top { display: flex; align-items: center; justify-content: space-between; padding: 0 18px 8px 20px; }
+.logo { font: italic 500 25px var(--serif); letter-spacing: -.02em; }
+.logo b { font-style: normal; font-size: 16px; vertical-align: 6px; margin-left: 2px; }
+.round { width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--line); background: var(--card); display: grid; place-items: center; }
+.round svg { width: 18px; height: 18px; }
+.deck { position: absolute; left: 0; right: 0; top: 104px; height: 520px; }
+.card { position: absolute; inset: 0 0 auto 0; height: 520px; padding: 0 16px; background: var(--paper); transform-origin: 50% 100%; border-radius: 26px; }
+.eyebrow { font-size: 10.5px; letter-spacing: .16em; text-transform: uppercase; color: var(--ink3); font-weight: 700; display: flex; align-items: center; gap: 8px; }
+.eyebrow .pill { background: #F5EAD2; color: #A87B22; padding: 3px 8px; border-radius: 99px; letter-spacing: .08em; }
+.p-name { font: 400 42px/1 var(--serif); letter-spacing: -.02em; margin: 8px 0 11px; display: flex; align-items: center; gap: 8px; }
+.p-name i { font-style: italic; color: var(--ink2); font-size: 29px; }
+.vbadge { width: 22px; height: 22px; border-radius: 50%; background: var(--ink); display: grid; place-items: center; }
+.vbadge svg { width: 13px; height: 13px; }
+.photo { position: relative; height: 250px; border-radius: 22px; overflow: hidden; background: #ddd; }
+.photo .likefab { position: absolute; right: 12px; bottom: 12px; width: 46px; height: 46px; border-radius: 50%; background: var(--card); display: grid; place-items: center; box-shadow: 0 8px 20px -6px rgba(0,0,0,.35); }
+.photo .likefab svg { width: 21px; height: 21px; }
+.photo .mm { position: absolute; left: 12px; top: 12px; background: rgba(17,17,17,.78); color: #fff; font-size: 11.5px; font-weight: 700; padding: 6px 10px; border-radius: 99px; letter-spacing: .02em; }
+.stamp { position: absolute; left: 22px; top: 70px; border: 4px solid #111; color: #111; background: rgba(255,255,255,.88); font: 800 34px var(--sans); letter-spacing: .1em; padding: 2px 14px; border-radius: 10px; transform: rotate(-14deg); opacity: 0; text-shadow: 0 2px 10px rgba(0,0,0,.3); box-shadow: 0 2px 10px rgba(0,0,0,.2); }
+.facts { display: flex; margin-top: 11px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+.facts div { flex: 1; padding: 9px 6px; display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11.5px; color: var(--ink2); }
+.facts div + div { border-left: 1px solid var(--line); }
+.facts svg { width: 16px; height: 16px; color: var(--ink); }
+.prompt { margin-top: 11px; background: var(--card); border: 1px solid var(--line); border-radius: 20px; padding: 13px 16px; }
+.prompt small { font-size: 11.5px; font-weight: 600; color: var(--ink2); }
+.prompt p { font: 400 18px/1.25 var(--serif); margin-top: 5px; letter-spacing: -.01em; }
+.dock { position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 16px 26px; background: linear-gradient(180deg, rgba(244,244,244,0), var(--paper) 26%); }
+.decide { display: flex; gap: 10px; margin-bottom: 12px; }
+.decide > div { height: 52px; border-radius: 99px; display: flex; align-items: center; justify-content: center; gap: 8px; font-weight: 600; font-size: 15px; }
+.decide .pass { flex: 1; background: var(--card); border: 1px solid var(--line); }
+.decide .star { width: 52px; background: var(--card); border: 1px solid var(--line); color: var(--gold); }
+.decide .like { flex: 1.4; background: var(--ink); color: #fff; }
+.decide svg { width: 19px; height: 19px; }
+.tabs { display: flex; justify-content: space-between; padding: 0 12px; }
+.tabs a { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 10px; color: var(--ink3); font-weight: 500; }
+.tabs a.on { color: var(--ink); font-weight: 700; }
+.tabs svg { width: 21px; height: 21px; }
+.home-ind { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); width: 130px; height: 5px; border-radius: 3px; background: var(--ink); opacity: .85; }
+#tap { position: absolute; left: 0; top: 0; width: 150px; height: 150px; margin: -75px 0 0 -75px; border-radius: 50%; border: 5px solid rgba(255,255,255,.95); background: rgba(255,255,255,.25); opacity: 0; z-index: 20; }
+#tapDot { position: absolute; left: 0; top: 0; width: 64px; height: 64px; margin: -32px 0 0 -32px; border-radius: 50%; background: rgba(255,255,255,.75); box-shadow: 0 6px 20px rgba(0,0,0,.25); opacity: 0; z-index: 21; }
+.chip { position: absolute; display: flex; align-items: center; gap: 18px; padding: 18px 34px 18px 18px; border-radius: 999px; background: rgba(255,255,255,.95); color: var(--ink);
+  font: 600 34px var(--sans); letter-spacing: -.01em; box-shadow: 0 26px 60px -16px rgba(110,10,40,.5); transform-origin: 20% 50%; white-space: nowrap; z-index: 10; }
+.chip .ic { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; font-size: 34px; }
+.chip .ic.dark { background: var(--ink); }
+.chip .ic.dark svg { width: 32px; height: 32px; }
+.chip .ic.warm { background: #FFF1E8; }
+#ring { position: absolute; left: 712px; top: 900px; width: 250px; height: 250px; border-radius: 50%; background: #fff; box-shadow: 0 30px 70px -18px rgba(110,10,40,.55); z-index: 10; display: grid; place-items: center; }
+#ring svg { position: absolute; inset: 14px; width: 222px; height: 222px; transform: rotate(-90deg); }
+#ring .num { font: 400 82px/1 var(--serif); color: var(--ink); letter-spacing: -.03em; margin-top: -8px; }
+#ring .lbl { position: absolute; top: 160px; left: 0; right: 0; text-align: center; font: 700 21px var(--sans); letter-spacing: .22em; color: var(--ink2); }
+
+/* ---------- SCENE 4 · it's a spark ---------- */
+#s4 { background: radial-gradient(ellipse 90% 55% at 50% 34%, #3a1219 0%, #140b0c 45%, #0a0a0a 75%); }
+#s4glow { position: absolute; left: 90px; top: 190px; width: 900px; height: 900px; border-radius: 50%; background: radial-gradient(circle, rgba(255,110,100,.55), rgba(229,66,107,.18) 40%, rgba(229,66,107,0) 68%); }
+#newMatch { position: absolute; top: 300px; font: 700 30px var(--sans); letter-spacing: .34em; color: var(--coralA); }
+.pc { position: absolute; left: 355px; top: 410px; width: 370px; height: 480px; border-radius: 40px; overflow: hidden; border: 7px solid #fff; background: #333; box-shadow: 0 40px 90px -20px rgba(0,0,0,.85); transform-origin: 50% 90%; }
+.pc b { position: absolute; left: 26px; bottom: 22px; z-index: 2; font: italic 400 44px var(--serif); color: #fff; }
+.pc::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 60%, rgba(0,0,0,.6)); }
+#hb { position: absolute; left: 430px; top: 560px; width: 220px; height: 220px; z-index: 6; filter: drop-shadow(0 0 40px rgba(255,140,120,.85)) drop-shadow(0 12px 24px rgba(0,0,0,.4)); }
+#shock { position: absolute; left: 440px; top: 570px; width: 200px; height: 200px; border-radius: 50%; border: 6px solid rgba(255,190,170,.9); z-index: 5; opacity: 0; }
+.pt { position: absolute; left: 0; top: 0; width: 34px; height: 34px; margin: -17px 0 0 -17px; z-index: 7; }
+#spark4 { position: absolute; top: 960px; font: italic 400 150px/1.1 var(--serif); color: #fff; letter-spacing: -.02em; }
+#spark4 span { display: inline-block; white-space: pre; }
+#sub4 { position: absolute; top: 1128px; font: 500 36px var(--sans); color: rgba(255,255,255,.66); }
+.bub { position: absolute; max-width: 760px; padding: 24px 34px; border-radius: 44px; font: 500 38px/1.25 var(--sans); white-space: nowrap; }
+#iceLbl { position: absolute; right: 120px; top: 1206px; font: 700 24px var(--sans); letter-spacing: .14em; color: var(--coralA); transform-origin: 100% 50%; }
+#b1 { right: 110px; top: 1250px; background: linear-gradient(135deg, #FF8F6E, #E5426B); color: #fff; border-bottom-right-radius: 12px; transform-origin: 100% 100%; box-shadow: 0 20px 50px -18px rgba(229,66,107,.8); }
+#typing { left: 110px; top: 1392px; background: #262626; border-bottom-left-radius: 12px; padding: 30px 34px; display: flex; gap: 12px; transform-origin: 0 100%; }
+#typing i { width: 16px; height: 16px; border-radius: 50%; background: #bdbdbd; display: block; }
+#b2 { left: 110px; top: 1392px; background: #262626; color: #fff; border-bottom-left-radius: 12px; transform-origin: 0 100%; }
+
+/* ---------- SCENE 5 · end card ---------- */
+#s5 { background: linear-gradient(165deg, #FF9B78 0%, #F06A6B 50%, #E5426B 100%); }
+#s5glow { position: absolute; left: -160px; top: 120px; width: 1400px; height: 1400px; border-radius: 50%; background: radial-gradient(circle, rgba(255,255,255,.38), rgba(255,255,255,0) 60%); }
+#s5in { position: absolute; inset: 0; transform-origin: 50% 40%; }
+#logo { position: absolute; left: 310px; top: 410px; width: 460px; height: 460px; overflow: visible; filter: drop-shadow(0 20px 34px rgba(150,20,50,.18)); }
+#word { position: absolute; top: 905px; height: 190px; font: italic 400 156px/1.2 var(--serif); color: #fff; letter-spacing: -.02em; }
+#tag { position: absolute; top: 1104px; font: 600 46px var(--sans); color: var(--cream); letter-spacing: .01em; }
+#cta { position: absolute; left: 150px; top: 1222px; width: 780px; height: 124px; border-radius: 62px; background: var(--cream); display: flex; align-items: center; justify-content: center; gap: 22px; overflow: hidden;
+  box-shadow: 0 30px 70px -20px rgba(110,10,40,.55); }
+#cta span { font: 700 35px var(--sans); color: #D93A62; letter-spacing: .025em; }
+#cta svg { width: 40px; height: 44px; }
+#shine { position: absolute; top: -20px; left: 0; width: 160px; height: 170px; background: linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,.9), rgba(255,255,255,0)); transform: skewX(-20deg); }
+#follow { position: absolute; top: 1392px; font: 600 36px var(--sans); color: rgba(255,255,255,.94); }
+</style>
+</head>
+<body>
+<div id="stage">
+
+  <!-- SCENE 1 -->
+  <div class="layer" id="s1">
+    <div id="hookCards"></div>
+    <div class="sw" id="sw0" style="top:440px">Swipe.</div>
+    <div class="sw" id="sw1" style="top:630px">Swipe.</div>
+    <div class="sw" id="sw2" style="top:820px">Swipe.</div>
+    <div id="still">Still nothing?</div>
+  </div>
+
+  <!-- SCENE 3 (revealed by the arrow wipe) -->
+  <div class="layer" id="s3">
+    <div id="s3glow"></div>
+    <div id="s3spk"></div>
+    <div class="h3 mask" id="h3a"><span>Real people.</span></div>
+    <div class="h3 mask" id="h3b"><span>Real chemistry.</span></div>
+    <div id="phone">
+      <div id="scrWrap">
+        <div id="scr">
+          <div class="island"></div>
+          <div class="status"><span>9:41</span><span class="sb"><i></i><i></i><i></i><b></b></span></div>
+          <div class="top">
+            <div class="logo">Sparkmate<b>✦</b></div>
+            <div class="round"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></div>
+          </div>
+          <div class="deck">
+            <div class="card" id="card2">
+              <div class="eyebrow"><span class="pill">Daily pick</span> 5 km away</div>
+              <div class="p-name">Meera<i>, 25</i></div>
+              <div class="photo"><div class="ph" data-who="meera"></div></div>
+              <div class="facts"><div>5'3"</div><div>Architect</div><div>Pune</div></div>
+            </div>
+            <div class="card" id="card1">
+              <div class="eyebrow"><span class="pill">Top pick</span> 3 km away</div>
+              <div class="p-name">Ananya<i>, 26</i><span class="vbadge"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></div>
+              <div class="photo">
+                <div class="ph" data-who="ananya"></div>
+                <div class="mm">✦ 92% match</div>
+                <div class="stamp" id="stamp">LIKE</div>
+                <div class="likefab"><svg viewBox="0 0 24 24" fill="#111"><path d="M12 20.5C5.5 16.3 3 12.6 3 9.4 3 6.6 5.1 4.5 7.8 4.5c1.7 0 3.2.9 4.2 2.3 1-1.4 2.5-2.3 4.2-2.3C18.9 4.5 21 6.6 21 9.4c0 3.2-2.5 6.9-9 11.1z"/></svg></div>
+              </div>
+              <div class="facts">
+                <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 3v18M8 7l4-4 4 4M8 17l4 4 4-4"/></svg>5'5"</div>
+                <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20l7-7-3-3-7 7v3h3zM14 8l3 3M4 4l6 2"/></svg>Designer</div>
+                <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0113 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></svg>Mumbai</div>
+              </div>
+              <div class="prompt"><small>My ideal first date</small><p>Chai at a tiny café, then a long walk with no plan.</p></div>
+            </div>
+          </div>
+          <div class="dock">
+            <div class="decide">
+              <div class="pass"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>Pass</div>
+              <div class="star"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"/></svg></div>
+              <div class="like" id="likeBtn"><svg viewBox="0 0 24 24" fill="#fff"><path d="M12 20.5C5.5 16.3 3 12.6 3 9.4 3 6.6 5.1 4.5 7.8 4.5c1.7 0 3.2.9 4.2 2.3 1-1.4 2.5-2.3 4.2-2.3C18.9 4.5 21 6.6 21 9.4c0 3.2-2.5 6.9-9 11.1z"/></svg>Like</div>
+            </div>
+            <div class="tabs">
+              <a class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="5" y="3.5" width="14" height="17" rx="3"/><path d="M9 9h6"/></svg>Discover</a>
+              <a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M3 12h4l2-5 4 10 2-5h6"/></svg>Pulse</a>
+              <a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 20.5C5.5 16.3 3 12.6 3 9.4 3 6.6 5.1 4.5 7.8 4.5c1.7 0 3.2.9 4.2 2.3 1-1.4 2.5-2.3 4.2-2.3C18.9 4.5 21 6.6 21 9.4c0 3.2-2.5 6.9-9 11.1z"/></svg>Likes</a>
+              <a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg>Chats</a>
+              <a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="8.5" r="4"/><path d="M4.5 20c1.2-4 4-5.5 7.5-5.5s6.3 1.5 7.5 5.5"/></svg>Profile</a>
+            </div>
+          </div>
+          <div class="home-ind"></div>
+        </div>
+      </div>
+    </div>
+    <div class="chip" id="cVer" style="left:44px; top:870px"><span class="ic dark"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>Verified profile</div>
+    <div class="chip" id="cChai" style="left:44px; top:1176px"><span class="ic warm">☕</span>You both love chai</div>
+    <div id="ring">
+      <svg viewBox="0 0 100 100"><defs><linearGradient id="rg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FF8F6E"/><stop offset="1" stop-color="#E5426B"/></linearGradient></defs>
+        <circle cx="50" cy="50" r="44" fill="none" stroke="#F1E9E6" stroke-width="7"/>
+        <circle id="ringArc" cx="50" cy="50" r="44" fill="none" stroke="url(#rg)" stroke-width="7" stroke-linecap="round" stroke-dasharray="276.46" stroke-dashoffset="276.46"/></svg>
+      <div class="num" id="ringNum">0%</div>
+      <div class="lbl">MATCH</div>
+    </div>
+    <div id="tap"></div><div id="tapDot"></div>
+  </div>
+
+  <!-- SCENE 2 elements (above S1 and S3) -->
+  <div id="trail"></div>
+  <svg id="arrowFly" viewBox="0 0 560 64">
+    <g stroke="#FFF6EF" stroke-width="10" stroke-linecap="round" fill="none">
+      <line x1="40" y1="32" x2="500" y2="32"/>
+      <path d="M40 32 L8 6 M40 32 L8 58 M70 32 L38 6 M70 32 L38 58"/>
+    </g>
+    <path d="M556 32 L486 4 L500 32 L486 60 Z" fill="#FFF6EF"/>
+  </svg>
+
+  <!-- SCENE 4 -->
+  <div class="layer" id="s4">
+    <div id="s4glow"></div>
+    <div id="newMatch" class="center-x">✦&nbsp;&nbsp;NEW MATCH&nbsp;&nbsp;✦</div>
+    <div class="pc" id="pL"><div class="ph" data-who="arjun"></div><b>You</b></div>
+    <div class="pc" id="pR"><div class="ph" data-who="ananya"></div><b>Ananya</b></div>
+    <div id="shock"></div>
+    <svg id="hb" viewBox="0 0 100 100"><path fill="#F5F0E8" d="M50 86C17 65 10 44 17 31C24 18 43 18 50 32C57 18 76 18 83 31C90 44 83 65 50 86Z"/><path fill="#EE4F64" d="M50 37Q51.3 47.7 62 49Q51.3 50.3 50 61Q48.7 50.3 38 49Q48.7 47.7 50 37Z"/></svg>
+    <div id="pts"></div>
+    <div id="spark4" class="center-x"></div>
+    <div id="sub4" class="center-x">You and Ananya liked each other</div>
+    <div id="iceLbl">✦ AI ICEBREAKER</div>
+    <div class="bub" id="b1">Chai or coffee for a first date? ☕</div>
+    <div class="bub" id="typing"><i></i><i></i><i></i></div>
+    <div class="bub" id="b2">Chai. Always. This weekend? 😄</div>
+  </div>
+
+  <!-- SCENE 5 -->
+  <div class="layer" id="s5">
+    <div id="s5glow"></div>
+    <div id="s5in">
+      <div id="s5spk"></div>
+      <svg id="logo" viewBox="0 0 100 100">
+        <g id="lgArrow">
+          <g stroke="#F5F0E8" stroke-width="3.2" stroke-linecap="round"><line x1="21" y1="77" x2="80" y2="24"/><path d="M21 77H14M21 77V84M26 72.5H19M26 72.5V79.5" fill="none"/></g>
+          <path d="M86 18.5L82.6 28.2L76 20.8Z" fill="#F5F0E8"/>
+        </g>
+        <g id="lgHeart" style="transform-origin: 52px 52px">
+          <path fill="#F5F0E8" transform="translate(52 52) scale(.82) translate(-50 -51)" d="M50 80C22 62 16 44 22 33C28 22 44 22 50 34C56 22 72 22 78 33C84 44 78 62 50 80Z"/>
+          <path fill="#EE4F64" d="M52 41Q52.99 49.01 61 50Q52.99 50.99 52 59Q51.01 50.99 43 50Q51.01 49.01 52 41Z"/>
+        </g>
+      </svg>
+      <div id="lpts"></div>
+      <div id="word" class="center-x mask"><span>Sparkmate</span></div>
+      <div id="tag" class="center-x">Find your spark.</div>
+      <div id="cta"><svg viewBox="0 0 40 44"><path d="M4 3L37 22L4 41Z" fill="#E5426B"/></svg><span>COMING SOON ON PLAY STORE</span><div id="shine"></div></div>
+      <div id="follow" class="center-x">Follow for early access 🔔</div>
+    </div>
+  </div>
+
+  <div id="flash"></div>
+  <div id="vignette"></div>
+  <div id="grain"></div>
+</div>
+
+<script src="people.js"></script>
+<script>
+/* ================= build dynamic DOM ================= */
+const $ = (id) => document.getElementById(id);
+const hookPeople = [['kabir', 'Kabir, 27'], ['meera', 'Riya, 24'], ['arjun', 'Rohan, 28'], ['kabir', 'Ishaan, 29']];
+hookPeople.forEach(([who, name], i) => {
+  const c = document.createElement('div'); c.className = 'hcard'; c.id = 'hc' + i;
+  c.innerHTML = `<div class="ph" data-who="${who}"></div><b>${name}</b>`;
+  c.style.zIndex = 10 - i; $('hookCards').appendChild(c);
+});
+const SPARK = (fill) => `<svg viewBox="-12 -12 24 24" width="100%" height="100%"><path d="M0 -11Q1.2 -1.2 11 0Q1.2 1.2 0 11Q-1.2 1.2 -11 0Q-1.2 -1.2 0 -11Z" fill="${fill}"/></svg>`;
+function sparkField(host, list) {
+  return list.map(([x, y, s, ph, fill]) => {
+    const d = document.createElement('div'); d.className = 'spk'; d.style.left = x + 'px'; d.style.top = y + 'px';
+    d.innerHTML = SPARK(fill || '#FFF6EF'); host.appendChild(d); return { d, s, ph };
+  });
+}
+const s3spk = sparkField($('s3spk'), [[120, 300, 1.6, 0], [960, 240, 1.1, 1.3], [990, 760, 1.9, 2.1], [86, 1180, 1.2, 3.2], [1000, 1500, 1.4, .7], [140, 1660, 1.0, 2.6]]);
+const s5spk = sparkField($('s5spk'), [[150, 330, 1.8, 0], [930, 260, 1.2, 1.1], [905, 760, 2.4, 2.2], [170, 820, 1.2, 3.0], [110, 1500, 1.6, .5], [975, 1560, 1.9, 1.7], [540, 250, 1.0, 2.8]]);
+
+// particles for the match burst and the logo impact
+function burst(host, n, seed, colors) {
+  let r = seed; const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647;
+  return Array.from({ length: n }, (_, i) => {
+    const d = document.createElement('div'); d.className = 'pt';
+    const col = colors[i % colors.length]; d.innerHTML = col === 'dot' ? `<div style="width:14px;height:14px;margin:10px;border-radius:50%;background:#FFD9C9"></div>` : SPARK(col);
+    host.appendChild(d);
+    const a = (i / n) * Math.PI * 2 + rnd() * .5; return { d, a, dist: 260 + rnd() * 330, sz: .5 + rnd() * .9, spin: (rnd() - .5) * 400 };
+  });
+}
+const pts4 = burst($('pts'), 26, 7, ['#FFF6EF', '#FF8F6E', '#F2C46B', 'dot', '#FFB4A2']);
+const pts5 = burst($('lpts'), 18, 11, ['#FFF6EF', '#FFF6EF', '#FFE2A8', 'dot']);
+
+// title letters
+const title = "It's a Spark!";
+$('spark4').innerHTML = [...title].map((ch) => `<span>${ch}</span>`).join('');
+const titleLetters = [...$('spark4').children];
+paintPhotos();
+
+/* ================= timeline helpers ================= */
+const E = {
+  lin: (x) => x,
+  oc: (x) => 1 - Math.pow(1 - x, 3), ic: (x) => x * x * x,
+  ioc: (x) => (x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2),
+  oq: (x) => 1 - Math.pow(1 - x, 5),
+  oe: (x) => (x === 1 ? 1 : 1 - Math.pow(2, -10 * x)), ie: (x) => (x === 0 ? 0 : Math.pow(2, 10 * x - 10)),
+  ioe: (x) => (x === 0 ? 0 : x === 1 ? 1 : x < .5 ? Math.pow(2, 20 * x - 10) / 2 : (2 - Math.pow(2, -20 * x + 10)) / 2),
+  ob: (x) => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); },
+  ob2: (x) => { const c1 = 2.8, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); },
+  iq: (x) => x * x,
+};
+const P = (t, a, b, e = 'oc') => (t <= a ? 0 : t >= b ? 1 : E[e]((t - a) / (b - a)));
+const L = (a, b, p) => a + (b - a) * p;
+const cl = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+function tf(el, { x = 0, y = 0, s = 1, sx, sy, r = 0, o, blur, pre = '' } = {}) {
+  el.style.transform = `${pre} translate(${x}px, ${y}px) rotate(${r}deg) scale(${sx ?? s}, ${sy ?? s})`;
+  if (o !== undefined) el.style.opacity = cl(o);
+  if (blur !== undefined) el.style.filter = blur > 0.05 ? `blur(${blur}px)` : '';
+}
+const show = (el, on) => { el.style.display = on ? '' : 'none'; };
+const shake = (t, hits, amp = 10) => hits.reduce((acc, h) => (t > h ? acc + amp * Math.exp(-(t - h) * 26) * Math.sin((t - h) * 95) : acc), 0);
+
+/* ================= the arrow path (scene 2) ================= */
+const TH = -55 * Math.PI / 180, D = { x: Math.cos(TH), y: Math.sin(TH) }, N = { x: -D.y, y: D.x }, C = { x: 540, y: 960 };
+function band(w) {
+  const p = (k, m) => `${C.x + D.x * k + N.x * m}px ${C.y + D.y * k + N.y * m}px`;
+  return `polygon(${p(3200, w)}, ${p(3200, -w)}, ${p(-3200, -w)}, ${p(-3200, w)})`;
+}
+
+/* ================= scenes ================= */
+function scene1(t) {
+  const on = t < 1.62; show($('s1'), on); if (!on) return;
+  const flicks = [0.10, 0.43, 0.76, 1.09];
+  hookPeople.forEach((_, i) => {
+    const el = $('hc' + i);
+    const removed = flicks.slice(0, i).reduce((a, f) => a + P(t, f, f + .22, 'oc'), 0);
+    const pos = i - removed;
+    const fp = P(t, flicks[i], flicks[i] + .26, 'ic');
+    tf(el, { x: -1500 * fp, y: pos * 30 + 90 * fp, s: 1 - pos * .05, r: -24 * fp, o: (1 - pos * .22) * (1 - fp * .3), blur: 9 * Math.sin(Math.PI * fp) });
+  });
+  const slams = [0.10, 0.43, 0.76];
+  slams.forEach((a, k) => {
+    const p = P(t, a, a + .17, 'oe');
+    const next = k < 2 ? slams[k + 1] : 1.04;
+    const dim = P(t, next, next + .16, 'oc');
+    const el = $('sw' + k);
+    tf(el, { s: L(1.45, 1, p), o: p * L(1, .26, dim), blur: L(14, 0, p) });
+  });
+  const ps = P(t, 1.04, 1.26, 'oq');
+  tf($('still'), { y: L(46, 0, ps), o: ps, blur: L(10, 0, ps) });
+  // exit as the arrow cuts through
+  const ex = P(t, 1.36, 1.56, 'ic');
+  const sh = shake(t, [0.10, 0.43, 0.76], 9);
+  const s1 = $('s1');
+  s1.style.transform = `translate(${sh}px, ${sh * .4}px) scale(${L(1, 1.08, ex)})`;
+  s1.style.opacity = 1 - ex; s1.style.filter = ex > .02 ? `blur(${ex * 16}px)` : '';
+}
+
+function scene2(t) {
+  // arrow streak
+  const a0 = 1.30, a1 = 1.58;
+  const flyOn = t >= a0 && t <= a1 + .02;
+  show($('arrowFly'), flyOn);
+  const pa = P(t, a0, a1, 'lin');
+  const k = L(-1750, 1750, pa);
+  const cx = C.x + D.x * k, cy = C.y + D.y * k;
+  tf($('arrowFly'), { x: cx - 280, y: cy - 32, r: TH * 180 / Math.PI });
+  // trail follows the tail and fades after the arrow exits
+  const tailK = k - 260;
+  const startK = -1750 - 260;
+  const len = Math.max(0, Math.min(1500, tailK - startK));
+  const trailOn = t >= a0 && t < 1.80;
+  show($('trail'), trailOn);
+  if (trailOn) {
+    const tx = C.x + D.x * tailK, ty = C.y + D.y * tailK;
+    const tr = $('trail'); tr.style.width = len + 'px';
+    tr.style.transform = `translate(${tx - len}px, ${ty - 6}px) rotate(${TH * 180 / Math.PI}deg)`;
+    tr.style.opacity = 1 - P(t, 1.56, 1.80, 'oc');
+  }
+  // flash
+  const f = t < 1.50 ? 0 : t < 1.54 ? P(t, 1.50, 1.54, 'lin') : 1 - P(t, 1.54, 1.86, 'oc');
+  $('flash').style.opacity = f * .55;
+}
+
+function scene3(t) {
+  const on = t >= 1.42 && t < 4.56; show($('s3'), on); if (!on) return;
+  const s3 = $('s3');
+  // reveal along the arrow's path
+  s3.style.clipPath = t < 1.80 ? band(L(0, 1500, P(t, 1.42, 1.80, 'ioe'))) : 'none';
+  // gentle camera drift
+  const push = P(t, 4.20, 4.52, 'ic');
+  s3.style.transform = `scale(${L(1.04, 1, P(t, 1.42, 2.4, 'oc'))})`;
+  s3.style.opacity = 1 - P(t, 4.49, 4.55, 'lin');
+  $('s3glow').style.transform = `translate(${Math.sin(t * .9) * 40}px, ${Math.cos(t * .7) * 30}px)`;
+  s3spk.forEach(({ d, s, ph }) => { const k = .55 + .45 * Math.sin(t * 4.2 + ph); tf(d, { s: s * k, r: t * 40 + ph * 30, o: .35 + .55 * k }); });
+
+  // headlines
+  const ha = P(t, 1.76, 2.16, 'oq'), haOut = P(t, 3.12, 3.32, 'ic');
+  tf($('h3a').firstElementChild, { y: L(170, 0, ha) + L(0, -170, haOut) });
+  const hb = P(t, 3.26, 3.66, 'oq'), hbOut = P(t, 4.20, 4.42, 'ic');
+  tf($('h3b').firstElementChild, { y: L(170, 0, hb) + L(0, -170, hbOut) });
+
+  // phone entrance, idle float, push-in
+  const pin = P(t, 1.66, 2.36, 'oe');
+  const fl = Math.sin(t * 2.3) * 7;
+  tf($('phone'), {
+    pre: `perspective(2400px) rotateX(${L(26, 0, pin)}deg)`,
+    y: L(1150, 0, pin) + fl * pin + L(0, -180, push), s: L(.9, 1, pin) * L(1, 2.7, push), blur: push * push * 8,
+  });
+
+  // the swipe
+  const sw = P(t, 3.52, 3.92, 'ic');
+  tf($('card1'), { x: 560 * sw, y: -30 * sw, r: 18 * sw });
+  $('card1').style.boxShadow = sw > 0 ? `0 30px 60px -20px rgba(0,0,0,${.35 * Math.sin(Math.PI * Math.min(1, sw * 1.4))})` : 'none';
+  const n2 = P(t, 3.62, 4.02, 'oc');
+  tf($('card2'), { s: L(.94, 1, n2), y: L(16, 0, n2), o: L(.0, 1, P(t, 3.5, 3.8, 'lin')) });
+  const st = P(t, 3.36, 3.50, 'oc');
+  tf($('stamp'), { r: -14, s: L(1.7, 1, st), o: st });
+
+  // like button press + touch ripple
+  const press = Math.sin(Math.PI * P(t, 3.24, 3.42, 'lin'));
+  tf($('likeBtn'), { s: 1 - .08 * press });
+  const rb = $('likeBtn').getBoundingClientRect();
+  const rx = rb.left + rb.width / 2, ry = rb.top + rb.height / 2;
+  const rp = P(t, 3.24, 3.62, 'oc');
+  tf($('tap'), { x: rx, y: ry, s: L(.25, 1.25, rp), o: t >= 3.24 ? L(.9, 0, rp) : 0 });
+  const dp = t < 3.24 ? P(t, 3.08, 3.24, 'oc') : 1 - P(t, 3.34, 3.5, 'oc');
+  tf($('tapDot'), { x: rx + L(40, 0, dp), y: ry + L(60, 0, dp), s: L(1.2, 1, dp) * (1 - .15 * press), o: dp * .9 });
+
+  // callouts that break the frame
+  const out = P(t, 3.95, 4.16, 'ic');
+  const v = P(t, 2.28, 2.62, 'ob');
+  tf($('cVer'), { x: L(-60, 0, v), y: Math.sin(t * 3) * 5 - 24 * out, s: L(.6, 1, v), o: cl(v * 2) * (1 - out) });
+  const c2 = P(t, 2.86, 3.20, 'ob');
+  tf($('cChai'), { x: L(-60, 0, c2), y: Math.sin(t * 3 + 1.7) * 5 - 24 * out, s: L(.6, 1, c2), o: cl(c2 * 2) * (1 - out) });
+  const r = P(t, 2.52, 2.88, 'ob');
+  tf($('ring'), { y: Math.sin(t * 2.6 + .8) * 6 - 24 * out, s: L(.4, 1, r), r: L(-20, 0, r), o: cl(r * 2) * (1 - out) });
+  const cnt = P(t, 2.60, 3.30, 'oc') * 92;
+  $('ringNum').textContent = Math.round(cnt) + '%';
+  $('ringArc').style.strokeDashoffset = 276.46 * (1 - cnt / 100);
+}
+
+function scene4(t) {
+  const on = t >= 4.46 && t < 7.10; show($('s4'), on); if (!on) return;
+  const s4 = $('s4');
+  const inn = P(t, 4.46, 4.90, 'oe');
+    s4.style.opacity = P(t, 4.46, 4.56, 'oc');
+  s4.style.transform = `scale(${L(1.14, 1, inn)})`;
+  $('s4glow').style.transform = `scale(${(1 + .06 * Math.sin(t * 3)) * L(.6, 1, P(t, 4.85, 5.3, 'oc'))})`;
+  $('s4glow').style.opacity = L(.35, 1, P(t, 4.85, 5.2, 'oc'));
+  const nm = P(t, 4.70, 5.00, 'oc');
+  tf($('newMatch'), { y: L(20, 0, nm), o: nm });
+
+  const l = P(t, 4.48, 4.96, 'ob'), rr = P(t, 4.52, 5.00, 'ob');
+  const hit = shake(t, [4.88], 12);
+  tf($('pL'), { x: L(-760, -168, l) + hit, y: hit * .5, r: L(-28, -8, l) });
+  tf($('pR'), { x: L(760, 168, rr) - hit, y: -hit * .5, r: L(28, 8, rr) });
+
+  const hp = P(t, 4.88, 5.24, 'ob2');
+  const beat = t > 5.4 ? 1 + .06 * Math.max(0, Math.sin((t - 5.4) * Math.PI * 2.4)) ** 3 : 1;
+  tf($('hb'), { s: hp * beat, r: L(-25, 0, hp), o: hp > 0 && t < 6.70 ? 1 : 0 });
+  const sp = P(t, 4.90, 5.50, 'oc');
+  tf($('shock'), { s: L(.4, 3.4, sp), o: t >= 4.9 ? L(.9, 0, sp) : 0 });
+  const bp = P(t, 4.90, 5.70, 'oe');
+  pts4.forEach((q) => {
+    const dd = L(30, q.dist, bp);
+    tf(q.d, { x: 540 + Math.cos(q.a) * dd, y: 670 + Math.sin(q.a) * dd + 60 * bp * bp, s: q.sz * (1 - .4 * bp), r: q.spin * bp, o: t >= 4.9 ? 1 - P(t, 5.25, 5.85, 'lin') : 0 });
+  });
+
+  titleLetters.forEach((sp2, j) => {
+    const p = P(t, 4.96 + j * .022, 5.36 + j * .022, 'oq');
+    tf(sp2, { y: L(80, 0, p), o: p, blur: L(8, 0, p) });
+  });
+  const sb = P(t, 5.20, 5.50, 'oc');
+  tf($('sub4'), { y: L(24, 0, sb), o: sb });
+
+  const il = P(t, 5.50, 5.75, 'oc');
+  tf($('iceLbl'), { x: L(30, 0, il), o: il });
+  const b1 = P(t, 5.58, 5.92, 'ob');
+  tf($('b1'), { y: L(40, 0, b1), s: L(.7, 1, b1), o: cl(b1 * 2) });
+  const ty = P(t, 5.98, 6.12, 'ob'), tyOut = P(t, 6.24, 6.32, 'lin');
+  tf($('typing'), { s: L(.6, 1, ty) * (1 - tyOut * .3), o: cl(ty * 2) * (1 - tyOut) });
+  [...$('typing').children].forEach((dot, i) => { dot.style.transform = `translateY(${-9 * Math.max(0, Math.sin(t * 14 - i * .9))}px)`; });
+  const b2 = P(t, 6.28, 6.60, 'ob');
+  tf($('b2'), { y: L(30, 0, b2), s: L(.7, 1, b2), o: cl(b2 * 2) });
+}
+
+function scene5(t) {
+  const on = t >= 6.70; show($('s5'), on); if (!on) return;
+  const R = L(125, 2200, P(t, 6.70, 7.06, 'ioc'));
+  $('s5').style.clipPath = t < 7.06 ? `circle(${R}px at 540px 676px)` : 'none';
+  $('s5in').style.transform = `scale(${L(1, 1.035, P(t, 7.0, 9.0, 'lin'))})`;
+  $('s5glow').style.transform = `translate(${Math.sin(t * .8) * 40}px, ${Math.cos(t * .6) * 30}px)`;
+  s5spk.forEach(({ d, s, ph }) => { const k = .55 + .45 * Math.sin(t * 4 + ph); tf(d, { s: s * k * P(t, 7.0 + ph * .1, 7.5 + ph * .1, 'ob'), r: t * 40 + ph * 30, o: .4 + .55 * k }); });
+
+  // logo: heart pops, arrow flies in behind it, impact squash
+  // hero hand-off: the match heart (scene 4) becomes the logo heart, then grows into place
+  const hp = P(t, 6.74, 7.16, 'ob');
+  const hs = L(.664, 1, hp), dx = L(-1.96, 0, hp), dy = L(5.65, 0, hp);
+  const imp = Math.sin(Math.PI * P(t, 7.38, 7.58, 'lin'));
+  $('lgHeart').style.transform = `translate(${dx}px, ${dy}px) scale(${hs * (1 + .09 * imp)}, ${hs * (1 - .05 * imp)})`;
+  $('lgHeart').style.opacity = t >= 6.70 ? 1 : 0;
+  const ap = P(t, 7.16, 7.40, 'oq');
+  const off = L(-70, 0, ap);
+  const lgA = $('lgArrow');
+  lgA.style.transform = `translate(${off * .744}px, ${-off * .668}px)`;
+  lgA.style.opacity = t < 7.16 ? 0 : 1;
+  const lb = P(t, 7.40, 8.10, 'oe');
+  pts5.forEach((q) => {
+    const dd = L(40, q.dist * .8, lb);
+    tf(q.d, { x: 540 + Math.cos(q.a) * dd, y: 640 + Math.sin(q.a) * dd, s: q.sz * (1 - .3 * lb), r: q.spin * lb, o: t >= 7.4 ? 1 - P(t, 7.75, 8.3, 'lin') : 0 });
+  });
+
+  const w = P(t, 7.44, 7.90, 'oq');
+  tf($('word').firstElementChild, { y: L(200, 0, w) });
+  $('word').firstElementChild.style.letterSpacing = `${L(.10, -.02, P(t, 7.44, 8.3, 'oc'))}em`;
+  const tg = P(t, 7.70, 8.02, 'oc');
+  tf($('tag'), { y: L(30, 0, tg), o: tg });
+  const ct = P(t, 7.94, 8.30, 'ob');
+  tf($('cta'), { s: L(.75, 1, ct), o: cl(ct * 2) });
+  tf($('shine'), { x: L(-220, 1000, P(t, 8.36, 8.86, 'ioc')) });
+  const fo = P(t, 8.18, 8.48, 'oc');
+  tf($('follow'), { y: L(24, 0, fo), o: fo });
+}
+
+let seeded = 1;
+function grain(frame) {
+  seeded = (frame * 9301 + 49297) % 233280;
+  const gx = (seeded % 200) - 100, gy = ((seeded * 7) % 200) - 100;
+  $('grain').style.transform = `translate(${gx}px, ${gy}px)`;
+}
+
+const SPEED = Number(new URLSearchParams(location.search).get('speed') || 1);
+window.seek = (rt, frame = 0) => {
+  const t = rt * SPEED;
+  const bright = (t >= 1.6 && t < 4.4) || t >= 6.9;
+  $('vignette').style.opacity = bright ? .3 : 1;
+  scene1(t); scene3(t); scene2(t); scene4(t); scene5(t); grain(frame); };
+window.seek(0);
+</script>
+</body>
+</html>

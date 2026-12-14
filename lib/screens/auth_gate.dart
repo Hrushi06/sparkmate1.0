@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'email_login_screen.dart';
+import 'phone_login_screen.dart';
 import 'profile_setup_screen.dart';
 import 'package:sparkmate/screens/main_screen.dart';
 import 'package:sparkmate/theme/app_colors.dart';
@@ -38,7 +38,7 @@ class AuthGate extends StatelessWidget {
             return const _LoadingScreen();
           }
           final user = authSnapshot.data;
-          if (user == null || busy) return const EmailLoginScreen();
+          if (user == null || busy) return const PhoneLoginScreen();
           return _ProfileGate(key: ValueKey(user.uid), uid: user.uid);
         },
       ),
@@ -122,17 +122,17 @@ class _LoadingScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 24),
-            const Text(
+            Text(
               'SparkMate',
               style: TextStyle(
                 fontSize: 28,
                 fontWeight: FontWeight.bold,
-                color: AppColors.primary,
+                color: AppColors.themePrimary(context),
                 letterSpacing: 1.2,
               ),
             ),
             const SizedBox(height: 48),
-            const CircularProgressIndicator(color: AppColors.primary),
+            CircularProgressIndicator(color: AppColors.themePrimary(context)),
           ],
         ),
       ),

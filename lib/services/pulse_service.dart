@@ -118,6 +118,8 @@ class PulseService {
     'disagree': '🤨 Hard disagree, explain',
   };
 
+  /// Must match PULSE_TAKE_MIN / PULSE_TAKE_MAX in functions/index.js.
+  static const takeMinLength = 3;
   static const takeMaxLength = 120;
   static const maxPinned = 3;
 

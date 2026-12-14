@@ -8,9 +8,11 @@ import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 import 'package:sparkmate/theme/app_colors.dart';
 import 'package:sparkmate/theme/app_type.dart';
+import 'package:sparkmate/widgets/chat/emoji_panel.dart';
 
 /// WhatsApp-style composer: a wide rounded field (grows to 5 lines, then
-/// scrolls) with gallery and camera buttons inside it, and a round button
+/// scrolls) with an emoji button, gallery and camera buttons inside it
+/// (the emoji button swaps the keyboard for an [EmojiPanel]), and a round button
 /// that is a hold-to-record mic while empty and a send button once there is
 /// text. Slide left while holding to cancel a recording.
 class ChatInputBar extends StatefulWidget {
@@ -52,12 +54,67 @@ class _ChatInputBarState extends State<ChatInputBar> {
   DateTime? _recordStart;
   Duration _elapsed = Duration.zero;
   Timer? _ticker;
+  bool _emojiOpen = false;
+  FocusNode? _ownFocus;
+  FocusNode get _focus => widget.focusNode ?? (_ownFocus ??= FocusNode());
 
   @override
   void initState() {
     super.initState();
     _hasText = widget.controller.text.trim().isNotEmpty;
     widget.controller.addListener(_onText);
+    _focus.addListener(_onFocus);
+  }
+
+  /// Keyboard opened (tapped the field): the emoji panel makes way.
+  void _onFocus() {
+    if (_focus.hasFocus && _emojiOpen) setState(() => _emojiOpen = false);
+  }
+
+  void _toggleEmoji() {
+    if (_emojiOpen) {
+      setState(() => _emojiOpen = false);
+      _focus.requestFocus();
+    } else {
+      _focus.unfocus();
+      setState(() => _emojiOpen = true);
+    }
+  }
+
+  /// Puts [emoji] where the cursor is (or at the end).
+  void _insertEmoji(String emoji) {
+    final c = widget.controller;
+    final text = c.text;
+    final sel = c.selection;
+    final start = sel.isValid ? sel.start : text.length;
+    final end = sel.isValid ? sel.end : text.length;
+    final next = text.replaceRange(start, end, emoji);
+    c.value = TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(offset: start + emoji.length),
+    );
+    widget.onChanged?.call(next);
+  }
+
+  /// Deletes one character (a whole emoji counts as one) before the cursor.
+  void _backspace() {
+    final c = widget.controller;
+    final text = c.text;
+    if (text.isEmpty) return;
+    final sel = c.selection;
+    final cursor = sel.isValid ? sel.start : text.length;
+    if (sel.isValid && !sel.isCollapsed) {
+      final next = text.replaceRange(sel.start, sel.end, '');
+      c.value = TextEditingValue(text: next, selection: TextSelection.collapsed(offset: sel.start));
+      widget.onChanged?.call(next);
+      return;
+    }
+    if (cursor == 0) return;
+    final before = text.substring(0, cursor).characters;
+    final kept = before.skipLast(1).toString();
+    final next = kept + text.substring(cursor);
+    c.value = TextEditingValue(text: next, selection: TextSelection.collapsed(offset: kept.length));
+    widget.onChanged?.call(next);
   }
 
   void _onText() {
@@ -68,6 +125,8 @@ class _ChatInputBarState extends State<ChatInputBar> {
   @override
   void dispose() {
     widget.controller.removeListener(_onText);
+    _focus.removeListener(_onFocus);
+    _ownFocus?.dispose();
     _ticker?.cancel();
     _recorder.dispose();
     super.dispose();
@@ -156,28 +215,52 @@ class _ChatInputBarState extends State<ChatInputBar> {
     final accent = AppColors.themePrimary(context);
     final muted = AppColors.textSecondary(context);
 
-    return Container(
-      color: AppColors.surface(context),
-      padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
-      child: SafeArea(
-        top: false,
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Expanded(
-              child: Container(
-                constraints: const BoxConstraints(minHeight: 48),
-                decoration: BoxDecoration(
-                  color: AppColors.background(context),
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: AppColors.divider(context)),
+    return PopScope(
+      // Back closes the emoji panel first, like a keyboard.
+      canPop: !_emojiOpen,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _emojiOpen) setState(() => _emojiOpen = false);
+      },
+      child: Container(
+        decoration: BoxDecoration(
+          color: AppColors.surface(context),
+          border: Border(top: BorderSide(color: AppColors.divider(context))),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(8),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Expanded(
+                      child: Container(
+                        constraints: const BoxConstraints(minHeight: 48),
+                        decoration: BoxDecoration(
+                          color: AppColors.background(context),
+                          borderRadius: BorderRadius.circular(24),
+                          border: Border.all(color: AppColors.divider(context)),
+                        ),
+                        child: _recording ? _recordingRow(accent, muted) : _fieldRow(muted),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    _actionButton(accent),
+                  ],
                 ),
-                child: _recording ? _recordingRow(accent, muted) : _fieldRow(muted),
               ),
-            ),
-            const SizedBox(width: 6),
-            _actionButton(accent),
-          ],
+              AnimatedSize(
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeOut,
+                child: _emojiOpen && !_recording
+                    ? EmojiPanel(onEmoji: _insertEmoji, onBackspace: _backspace)
+                    : const SizedBox(width: double.infinity),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -187,11 +270,18 @@ class _ChatInputBarState extends State<ChatInputBar> {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
-        const SizedBox(width: 16),
+        IconButton(
+          tooltip: _emojiOpen ? 'Keyboard' : 'Emoji',
+          icon: Icon(
+            _emojiOpen ? Icons.keyboard_alt_outlined : Icons.emoji_emotions_outlined,
+            color: _emojiOpen ? AppColors.textPrimary(context) : muted,
+          ),
+          onPressed: _toggleEmoji,
+        ),
         Expanded(
           child: TextField(
             controller: widget.controller,
-            focusNode: widget.focusNode,
+            focusNode: _focus,
             onChanged: widget.onChanged,
             minLines: 1,
             maxLines: 5,
@@ -201,6 +291,7 @@ class _ChatInputBarState extends State<ChatInputBar> {
             decoration: InputDecoration(
               hintText: 'Message',
               hintStyle: AppType.sans(context, size: 16, color: AppColors.textTertiary(context)),
+              fillColor: Colors.transparent,
               border: InputBorder.none,
               enabledBorder: InputBorder.none,
               focusedBorder: InputBorder.none,
@@ -211,10 +302,13 @@ class _ChatInputBarState extends State<ChatInputBar> {
           ),
         ),
         widget.busy
-            ? const Padding(
-                padding: EdgeInsets.all(14),
+            ? Padding(
+                padding: const EdgeInsets.all(14),
                 child: SizedBox(
-                    width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: AppColors.textSecondary(context))),
               )
             : IconButton(
                 tooltip: 'Send a photo',
@@ -270,7 +364,9 @@ class _ChatInputBarState extends State<ChatInputBar> {
         child: Icon(
           _hasText ? Icons.send_rounded : Icons.mic_rounded,
           key: ValueKey(_hasText),
-          color: Colors.white,
+          // Readable on the accent in both themes (white on black,
+          // black on light grey).
+          color: AppColors.onThemePrimary(context),
           size: 24,
         ),
       ),

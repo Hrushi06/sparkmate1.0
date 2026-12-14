@@ -10,12 +10,4 @@ class FirestoreService {
     final doc = await _db.collection('users').doc(uid).get();
     return doc.data();
   }
-
-  Future<List<QueryDocumentSnapshot>> getAllUsers() async {
-    final snap = await _db.collection('users').get();
-    return snap.docs;
-  }
-
-  Stream<QuerySnapshot> getUserStream(String uid) =>
-      _db.collection('users').snapshots();
 }

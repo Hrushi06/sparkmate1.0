@@ -5,6 +5,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:sparkmate/services/app_navigator.dart';
+import 'package:sparkmate/services/sound_service.dart';
 import 'package:sparkmate/theme/app_colors.dart';
 import 'package:sparkmate/theme/app_type.dart';
 
@@ -59,6 +60,7 @@ class InAppBanner {
     _currentKey = key;
     overlay.insert(entry);
     HapticFeedback.lightImpact();
+    SoundService.notify();
   }
 
   /// Slides the current banner away.
